@@ -69,6 +69,10 @@ The app sends your start and destination to Transitous when you search, and the 
 
 `npm test` runs the unit tests, including text and button contrast over the darkest and lightest map. `npm run stage1` repeats the trip-matching test. Results: [trip matching](docs/stage1-20261222-0247.md) and [interface audit](docs/ui-audit.md).
 
+## Transit data across Canada
+
+[`docs/canada-feeds.json`](docs/canada-feeds.json) lists 166 Canadian transit systems tested on 22 December 2026: links to their schedules and live feeds, licences, and known problems. 28 were ready to use, 62 need a daytime check or permission, 7 need a free key, 55 publish a schedule only and 14 had nothing usable. Feeds change, so test one again before relying on it.
+
 ## Licence
 
 Code: [MIT](LICENSE). Data, borrowed code and the TTC logo: [NOTICE.md](NOTICE.md).
