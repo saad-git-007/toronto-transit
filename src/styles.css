@@ -86,6 +86,8 @@ svg { flex: none; display: block; }
 .backlink { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -8px 0 0 -6px; padding: 4px 12px 4px 2px; border: 0; background: none; color: var(--text); font-size: 1.0625rem; font-weight: 800; border-radius: 12px; cursor: pointer; } .backlink svg { stroke-width: 2.7; }
 .backlink:active { background: var(--card); }
 .head { display: flex; align-items: center; gap: 10px; min-height: 44px; } .head h1 { flex: 1; min-width: 0; }
+/* A heading with cards right under it: its button must not touch the first card */
+.head-list { margin: -4px 0 10px; }
 .lead { color: var(--muted); margin-top: 6px; } .lead b { color: var(--text); }
 .fine { color: var(--muted); font-size: 0.8125rem; margin-top: 12px; }
 .sub { font-size: 0.8125rem; font-weight: 650; color: var(--muted); }
@@ -98,7 +100,7 @@ svg { flex: none; display: block; }
 .btn, .icon-btn, .pill-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px solid var(--ctl-line); background: var(--card-hi); box-shadow: inset 0 1px 0 var(--rim); font-weight: 680; cursor: pointer; transition: scale .26s var(--ease-out), background-color .15s ease, box-shadow .2s ease; }
 .btn { min-height: 48px; padding: 10px 18px; border-radius: 16px; } .btn-wide { width: 100%; } .btn-small { min-height: 44px; padding: 6px 14px; font-size: 0.875rem; border-radius: 13px; white-space: nowrap; }
 .btn-primary { border: 0; background: var(--face); color: var(--on-face); box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 0 -8px 14px -10px rgba(0,0,40,.35), 0 8px 22px -6px var(--face-glow); }
-.icon-btn { width: 44px; height: 44px; flex: none; border-radius: 15px; padding: 0; }
+.icon-btn { width: 44px; height: 44px; flex: none; border-radius: 15px; padding: 0; } .icon-btn-s { width: 38px; height: 38px; border-radius: 13px; } .icon-btn-s::after { content: ''; position: absolute; inset: -4.5px; } .icon-btn-s svg { width: 19px; height: 19px; }
 .pill-btn { min-height: 44px; padding: 6px 15px; border-radius: 22px; font-size: 0.875rem; white-space: nowrap; }
 .btn:active, .icon-btn:active, .pill-btn:active { scale: .96; transition-duration: .07s; background-color: var(--well); box-shadow: none; } .btn-primary:active { background: var(--face); filter: brightness(.92); }
 /* Out of use, yet still readable: flat, dashed and without the accent */
@@ -199,9 +201,10 @@ input::placeholder { color: var(--muted); opacity: 1; font-weight: 500; }
 .boot { display: grid; place-items: safe center; padding: 20px; overflow-y: auto; } .login-card { width: min(400px, 100%); padding: 30px 24px; border-radius: 30px; } .login-mark { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 16px; background: var(--face); color: var(--on-face); box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 12px 28px -8px var(--face-glow); } .login-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; } .login .btn { margin-top: 6px; } .error { min-height: 22px; margin-top: 8px; color: var(--bad); font-size: 0.875rem; font-weight: 650; }
 
 /* ---------- dock ---------- */
-.dock { position: fixed; z-index: 12; left: 0; right: 0; top: calc(10px + var(--safe-t)); display: flex; justify-content: center; pointer-events: none; }
-.dock::before { content: ''; position: absolute; top: 0; width: min(348px, calc(100vw - 24px)); height: var(--dock-h); border-radius: 33px; box-shadow: var(--lift); } .dock.is-open::before { height: calc(var(--dock-h) + 236px); border-radius: 30px; }
-.dock-shell { --rows: 236px; position: relative; width: min(348px, calc(100vw - 24px)); height: calc(var(--dock-h) + var(--rows)); padding-top: calc(var(--dock-h) - 2px); background: var(--dock); color: var(--dock-ink); clip-path: inset(0 0 var(--rows) round 33px); pointer-events: none; -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%); }
+/* The open menu is as tall as its rows (--n of them, set by Dock.tsx), or as the screen allows. Then the rows scroll. */
+.dock { --row: 52px; --rows: min(calc(var(--n) * var(--row) + 28px), calc(100dvh - var(--dock-h) - 20px - var(--safe-t) - var(--safe-b))); position: fixed; z-index: 12; left: 0; right: 0; top: calc(10px + var(--safe-t)); display: flex; justify-content: center; pointer-events: none; }
+.dock::before { content: ''; position: absolute; top: 0; width: min(348px, calc(100vw - 24px)); height: var(--dock-h); border-radius: 33px; box-shadow: var(--lift); } .dock.is-open::before { height: calc(var(--dock-h) + var(--rows)); border-radius: 30px; }
+.dock-shell { position: relative; width: min(348px, calc(100vw - 24px)); height: calc(var(--dock-h) + var(--rows)); padding-top: calc(var(--dock-h) - 2px); background: var(--dock); color: var(--dock-ink); clip-path: inset(0 0 var(--rows) round 33px); pointer-events: none; -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%); }
 /* Closed, it only ever lies over the map, so it can be clear. Open, its rows cover the panel and need more behind them */
 .dock-shell:not(.is-open *) { background: var(--dock-clear); -webkit-backdrop-filter: blur(5px) saturate(190%); backdrop-filter: blur(5px) saturate(190%); }
 .dock-lens { height: var(--dock-h); border-radius: 33px; } .is-open .dock-lens { opacity: 0; transition: none; }
@@ -214,7 +217,7 @@ input::placeholder { color: var(--muted); opacity: 1; font-weight: 500; }
 .dock-bar .pill { top: 5px; left: 5px; width: calc((100% - 10px) / 5); height: calc(100% - 10px); border-radius: 28px; background: var(--card-hi); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 75%, transparent); } .dock-dots { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; width: 22px; height: 22px; } .dock-dots i { width: 4.5px; height: 4.5px; border-radius: 50%; background: currentColor; transition: translate .3s var(--ease-out); } .is-open .dock-dots i:nth-child(1) { translate: 8.5px 0; } .is-open .dock-dots i:nth-child(3) { translate: -8.5px 0; }
 /* The dots meet in the middle and open into a cross */
 .dock-dots b { position: absolute; left: 2.5px; top: 10px; width: 17px; height: 2px; border-radius: 2px; background: currentColor; rotate: 45deg; scale: 0 1; transition: scale .2s var(--ease-out); } .dock-dots b:last-child { rotate: -45deg; } .is-open .dock-dots b { scale: 1; transition-delay: .06s; }
-.dock-panel { padding: 4px 10px; } .dock-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 16px; border-radius: 18px; color: inherit; font-size: 0.9375rem; font-weight: 650; text-decoration: none; } .dock-row:active, .dock-row[aria-current] { background: var(--card); }
+.dock-panel { height: calc(var(--rows) + 2px); padding: 4px 10px 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; } .dock-row { display: flex; align-items: center; gap: 14px; min-height: var(--row); padding: 0 16px; border-radius: 18px; color: inherit; font-size: 0.9375rem; font-weight: 650; text-decoration: none; } .dock-row:active, .dock-row[aria-current] { background: var(--card); }
 
 /* ---------- map furniture ---------- */
 /* Vehicles wear the same colour as their badge in the panel. The white outline separates them from the map by day and by night */
@@ -263,7 +266,7 @@ html[data-theme='dark'] .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filt
   .toasts { left: 480px; bottom: 28px; } .pickbar { left: 480px; right: 24px; }
 }
 /* A phone on its side: the sheet takes the left half and the map keeps the right */
-@media (max-width: 1020px) and (max-height: 520px) and (orientation: landscape) { :root { --dock-h: 58px; } .dock-item { height: 48px; } .shell { right: 46%; --rest: 0px; } .sheet { margin-left: env(safe-area-inset-left, 0px); } .dock, .toasts { right: 46%; } .dock-shell, .dock::before { width: min(348px, calc(54vw - 24px)); } .map .maplibregl-ctrl-top-right { top: 6px; } }
+@media (max-width: 1020px) and (max-height: 520px) and (orientation: landscape) { :root { --dock-h: 58px; } .dock { --row: 46px; } .dock-item { height: 48px; } .shell { right: 46%; --rest: 0px; } .sheet { margin-left: env(safe-area-inset-left, 0px); } .dock, .toasts { right: 46%; } .dock-shell, .dock::before { width: min(348px, calc(54vw - 24px)); } .map .maplibregl-ctrl-top-right { top: 6px; } }
 /* Fingers pinch to zoom, so phones get only the compass and the live-position dot */
 @media (max-width: 1020px) { .map .maplibregl-ctrl-group :is(.maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out) { display: none; } .map .maplibregl-ctrl-group .maplibregl-ctrl-compass { border-top: 0; } }
 @media (max-width: 1020px) and (max-height: 700px) and (orientation: portrait) { .at-mid { --rest: 100px; } }
@@ -276,6 +279,7 @@ html[data-theme='dark'] .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filt
 /* ---------- motion ---------- */
 @media (prefers-reduced-motion: no-preference) {
   .spot.is-busy span { animation: seek 1s ease-in-out infinite; }
+  @keyframes turn { to { rotate: 1turn; } } .icon-btn[aria-busy='true'] svg { animation: turn .9s linear infinite; }
   .dock-shell { transition: clip-path .22s var(--ease-in-out); } .is-open .dock-shell { transition: clip-path .46s var(--ease-out); } .is-open .dock-row { animation: rise .34s var(--ease-out) backwards; animation-delay: calc(var(--i) * 30ms); }
   .screen > * { animation: rise .42s var(--ease-out) backwards; } .stagger > * { animation: rise .42s var(--ease-out) backwards; } .stagger > :nth-child(2) { animation-delay: 45ms; } .stagger > :nth-child(3) { animation-delay: 90ms; } .stagger > :nth-child(n+4) { animation-delay: 135ms; }
   .grab::after { transition: opacity .18s ease; } .screen > *, .sheet-in > :is(.backlink, .feednote, .mapcredit) { transition: opacity .22s ease, visibility .22s; } .grab b { transition: opacity .22s ease; }

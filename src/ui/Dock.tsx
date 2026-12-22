@@ -31,7 +31,7 @@ export function Dock() {
     document.addEventListener('pointerdown', away); document.addEventListener('focusin', away); document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('focusin', away); document.removeEventListener('keydown', esc); };
   }, [open]);
-  return <nav class={`dock${open ? ' is-open' : ''}`} aria-label="Sections" ref={root}><div class="dock-shell"><canvas class="lens dock-lens" ref={lens} aria-hidden="true" />
+  return <nav class={`dock${open ? ' is-open' : ''}`} aria-label="Sections" style={{ '--n': MORE.length }} ref={root}><div class="dock-shell"><canvas class="lens dock-lens" ref={lens} aria-hidden="true" />
     <div class="dock-bar">
       <Pill at={BAR.some(([, h]) => isAt(h)) ? BAR.findIndex(([, h]) => isAt(h)) : MORE.some(([, h]) => isAt(h)) ? BAR.length : -1} />
       {BAR.map(([icon, href, name]) => <a class="dock-item" href={'#' + href} aria-current={isAt(href) ? 'page' : undefined}><Icon n={icon} /><span>{name}</span></a>)}

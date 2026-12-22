@@ -268,13 +268,14 @@ if (activeTrip.peek() && nowSec() - activeTrip.peek()!.startedAt > 4 * 3600) act
 // ---------- where you are, only when asked ----------
 export const here = signal<{ lat: number; lon: number; accuracy: number; at: number } | null>(null);
 export const locating = signal(false);
-export function locate(): Promise<{ lat: number; lon: number } | null> {
+/** `fresh` asks for a new position. Otherwise one from the last half minute will do. */
+export function locate(fresh = false): Promise<{ lat: number; lon: number } | null> {
   if (!('geolocation' in navigator)) { say('This browser cannot share a location.'); return Promise.resolve(null); }
   locating.value = true;
   return new Promise((ok) => navigator.geolocation.getCurrentPosition(
     (p) => { here.value = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, at: nowSec() }; locating.value = false; ok(here.value); },
     (e) => { locating.value = false; say(e.code === 1 ? 'Location is blocked for this site. Allow it in your browser settings, or type an address.' : 'Your location was not found. Type an address instead.'); ok(null); },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: fresh ? 0 : 30000 },
   ));
 }
 
