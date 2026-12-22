@@ -60,7 +60,7 @@ export function HomeScreen() {
   const favs = byHour(saved.value.filter((s) => s.kind !== 'place'), torontoHour(now.value)), places = saved.value.filter((s) => s.kind === 'place'), a = activeTrip.value, h = here.value;
   useRoutes(favRoutes(favs));
   const near = h && stops.value ? stops.value.around(h.lat, h.lon, 500, 40) : [];
-  useEffect(() => { scene.value = { key: 'home' + (h ? `${h.lat.toFixed(3)}${h.lon.toFixed(3)}` : ''), lines: [], stops: near.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name, id: s.id, kind: 'stop' })), vehicles: [], fit: h ? [[h.lon - 0.004, h.lat - 0.003], [h.lon + 0.004, h.lat + 0.003]] : undefined }; }, [h, stops.value]);
+  useEffect(() => { scene.value = { key: 'home' + (h ? `${h.lat.toFixed(3)}${h.lon.toFixed(3)}` : ''), lines: [], stops: near.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name, id: s.id, kind: 'stop', rail: s.routes.some(isRail) })), vehicles: [], fit: h ? [[h.lon - 0.004, h.lat - 0.003], [h.lon + 0.004, h.lat + 0.003]] : undefined }; }, [h, stops.value]);
   const goTo = async (p: { name: string; lat: number; lon: number }) => { const l = await locate(); query.value = { ...query.value, from: l ? { name: 'Current location', ...l } : query.value.from, fromHere: !!l, to: p, when: 'now', time: 0 }; go('/plan'); find(); };
   return <>
     <h1 class="sr-only">Home</h1>
@@ -85,6 +85,6 @@ export function NearList({ limit }: { limit: number }) {
 }
 export function NearScreen() {
   const h = here.value;
-  useEffect(() => { const near = h && stops.value ? stops.value.around(h.lat, h.lon, 800, 80) : []; scene.value = { key: 'near' + (h ? h.at : ''), lines: [], stops: near.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name, id: s.id, kind: 'stop' })), vehicles: [], fit: h ? [[h.lon - 0.005, h.lat - 0.004], [h.lon + 0.005, h.lat + 0.004]] : undefined }; }, [h, stops.value]);
+  useEffect(() => { const near = h && stops.value ? stops.value.around(h.lat, h.lon, 800, 80) : []; scene.value = { key: 'near' + (h ? h.at : ''), lines: [], stops: near.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name, id: s.id, kind: 'stop', rail: s.routes.some(isRail) })), vehicles: [], fit: h ? [[h.lon - 0.005, h.lat - 0.004], [h.lon + 0.005, h.lat + 0.004]] : undefined }; }, [h, stops.value]);
   return <><div class="head"><h1>Nearby</h1>{h && <button type="button" class="icon-btn" aria-label="Find me again" onClick={() => locate()}><Icon n="refresh" /></button>}</div>{h ? <NearList limit={12} /> : <Empty icon="near" title="Stops around you"><span>Your location is used on this device to find stops. It is asked for only when you tap.</span><br /><button type="button" class="btn btn-primary" onClick={() => locate()} disabled={locating.value}><Icon n="here" />{locating.value ? 'Finding you…' : 'Use my location'}</button></Empty>}</>;
 }

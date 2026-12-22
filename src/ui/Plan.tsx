@@ -115,7 +115,7 @@ export function PlanScreen() {
   const shown = list[0];
   useEffect(() => {
     if (!q.from || !q.to) { scene.value = emptyScene; return; }
-    scene.value = { key: 'plan' + s.key + (shown?.id ?? ''), lines: shown ? shown.it.legs.map((l) => ({ coords: l.line, color: colourOf(l.routeId), kind: l.walk ? 'walk' as const : 'ride' as const })) : [], stops: [{ lat: q.from.lat, lon: q.from.lon, name: q.from.name, kind: 'end' }, { lat: q.to.lat, lon: q.to.lon, name: q.to.name, kind: 'end' }], vehicles: [], fit: shown ? shown.it.legs.flatMap((l) => l.line) : [[q.from.lon, q.from.lat], [q.to.lon, q.to.lat]] };
+    scene.value = { key: 'plan' + s.key + (shown?.id ?? ''), lines: shown ? shown.it.legs.map((l) => ({ coords: l.line, color: colourOf(l.routeId), kind: l.walk ? 'walk' as const : 'ride' as const })) : [], stops: [{ lat: q.from.lat, lon: q.from.lon, name: q.from.name, kind: 'end', place: true }, { lat: q.to.lat, lon: q.to.lon, name: q.to.name, kind: 'end', place: true }], vehicles: [], fit: shown ? shown.it.legs.flatMap((l) => l.line) : [[q.from.lon, q.from.lat], [q.to.lon, q.to.lat]] };
   }, [s.key, shown?.id, q.from, q.to]);
   const fav = byId.value.get(favId.value);
   const star = () => { if (fav) { unsave(fav.id); return; } save({ id: favId.value, kind: 'trip', data: { from: q.from!, to: q.to!, fromHere: q.fromHere, first: shown && firstRide(shown) } }).then((ok) => { if (ok) say('Trip saved to Home.'); }); };
@@ -133,4 +133,6 @@ export function PlanScreen() {
 }
 /** Subway lines keep their own colours on the map. */
 export const lineInk = (route: string) => { const r = routes.value.get(route); return ['1', '2', '4', '5', '6'].includes(route) && r ? { color: '#' + r.color, ink: '#' + inkOn(r.color, r.text) } : {}; };
+/** The colour a vehicle's marker and badge wear. */
+export const vehicleInk = (route: string) => lineInk(route).color ?? getComputedStyle(document.documentElement).getPropertyValue('--badge').trim();
 export const colourOf = (route: string) => { const r = routes.value.get(route); return ['1', '2', '4', '5', '6'].includes(route) && r ? '#' + r.color : getComputedStyle(document.documentElement).getPropertyValue('--map-ride').trim() || '#2563eb'; };

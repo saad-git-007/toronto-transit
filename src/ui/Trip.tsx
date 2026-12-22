@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { activeTrip, files, go, here, live, locate, now, nowSec, say } from '../data.ts';
 import { ageText, arrivalsAt, freshness, headsign, isRail, OCCUPANCY, stopsAway, type LiveCall } from '../lib/live.ts';
 import { matchOf, retime, TIGHT, type Ride } from '../lib/options.ts';
-import { placeTrain } from '../lib/route.ts';
+import { placeTrain, wayToStop } from '../lib/route.ts';
 import { findTrip } from '../lib/schedule.ts';
 import { metresBetween } from '../lib/stops.ts';
 import { clock } from '../lib/time.ts';
@@ -11,7 +11,7 @@ import type { Leg } from '../lib/planner.ts';
 import { context, find, query } from '../plan.ts';
 import { refit, scene, type SceneVehicle } from '../scene.ts';
 import { AlertLine, delayText, Empty, Loading, loaded, Mark, minutes, RouteBadge, span, until, useRoutes } from './bits.tsx';
-import { colourOf, lineInk } from './Plan.tsx';
+import { colourOf, lineInk, vehicleInk } from './Plan.tsx';
 import { Icon } from './icons.tsx';
 
 const label = (l: Leg) => headsign(l.headsign).branch || l.routeShort;
@@ -64,10 +64,11 @@ export function TripScreen() {
     }
     const legs = a.it.legs, rest = legs.slice(Math.min(a.step, legs.length - 1)), my = vehicles.find((v) => v.tone === 'mine'), near = leg ?? rest[0];
     if (my && !riding && my.eta) my.due = true;
+    const own = rideLeg && c?.files.get(rideLeg.routeId), way = my?.due && own && chosen ? wayToStop(own, chosen.call, { lat: my.lat, lon: my.lon, seq: chosen.vehicle?.seq }, rideLeg.from) : [];
     scene.value = {
       key: `trip${a.startedAt}|${a.step}|${a.aboard ?? ''}|${my ? 'v' : ''}`,
-      lines: legs.map((l, i) => ({ coords: l.line, color: colourOf(l.routeId), kind: l.walk ? 'walk' : 'ride', faded: i < a.step || (l !== leg && l !== rideLeg && !l.walk && i > a.step + 1) })),
-      stops: [{ lat: a.from.lat, lon: a.from.lon, name: a.from.name, kind: 'end' }, { lat: a.to.lat, lon: a.to.lon, name: a.to.name, kind: 'end' }, ...legs.filter((l) => !l.walk).flatMap((l) => [{ lat: l.from.lat, lon: l.from.lon, name: l.from.name, kind: 'board' as const, id: l.from.stopId }, ...(l === rideLeg ? l.via.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name, kind: 'via' as const })) : []), { lat: l.to.lat, lon: l.to.lon, name: l.to.name, kind: 'alight' as const, id: l.to.stopId }])],
+      lines: [...legs.map((l, i) => ({ coords: l.line, color: colourOf(l.routeId), kind: l.walk ? 'walk' as const : 'ride' as const, faded: i < a.step || (l !== leg && l !== rideLeg && !l.walk && i > a.step + 1) })), ...(way.length ? [{ coords: way, color: vehicleInk(rideLeg!.routeId), kind: 'way' as const }] : [])],
+      stops: [{ lat: a.from.lat, lon: a.from.lon, name: a.from.name, kind: 'end', place: true }, { lat: a.to.lat, lon: a.to.lon, name: a.to.name, kind: 'end', place: true }, ...legs.filter((l) => !l.walk).flatMap((l) => [{ lat: l.from.lat, lon: l.from.lon, name: l.from.name, kind: 'board' as const, id: l.from.stopId, rail: isRail(l.routeId) }, ...(l === rideLeg ? l.via.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name, kind: 'via' as const, rail: isRail(l.routeId) })) : []), { lat: l.to.lat, lon: l.to.lon, name: l.to.name, kind: 'alight' as const, id: l.to.stopId, rail: isRail(l.routeId) }])],
       vehicles,
       fit: [...(near ? near.line : []), ...(my ? [[my.lon, my.lat] as [number, number]] : []), ...(rideLeg && !riding ? [[rideLeg.from.lon, rideLeg.from.lat] as [number, number]] : [])],
     };

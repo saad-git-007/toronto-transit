@@ -3,19 +3,30 @@ import { effect, signal } from '@preact/signals';
 import { LngLatBounds, Map as GL, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { dark, go, goLive, here, locating, me as live, page, say } from '../data.ts';
-import { FEED_MAX_AGE } from '../lib/live.ts';
+import { dark, go, goLive, here, locating, me as live, page, say, stops } from '../data.ts';
+import { FEED_MAX_AGE, isRail } from '../lib/live.ts';
 import { copyMap, showGlass } from './glass.ts';
 import { down, lowerSheet, sheetTop } from './sheet.tsx';
 import { nightStyle } from './night.ts';
 import { picking, refit, scene, type Scene, type SceneVehicle } from '../scene.ts';
-import { busSvg, trainSvg } from './icons.tsx';
+import { busSvg, SOLID, trainSvg } from './icons.tsx';
 
 setWorkerUrl(workerUrl);
 /** The map opens flat. Liberty carries a `building-3d` layer from zoom 14 up, so tilting it by hand shows the buildings. */
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const SKY = { light: { 'sky-color': '#a9cdf5', 'horizon-color': '#eef4fb', 'fog-color': '#eef2f5', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.75 }, dark: { 'sky-color': '#0a1226', 'horizon-color': '#24345a', 'fog-color': '#1a2440', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.75 } };
-const dress = (night: boolean) => (_: unknown, next: StyleSpecification): StyleSpecification => ({ ...(night ? nightStyle(next) : next), sky: SKY[night ? 'dark' : 'light'] });
+/** The map's own bus stops are only pictures. The TTC's take their place, and open when tapped. */
+const OURS = ['any', ['==', ['get', 'class'], 'bus'], ['in', ['get', 'subclass'], ['literal', ['bus_stop', 'subway', 'tram_stop']]]];
+const bare = (s: StyleSpecification): StyleSpecification => ({ ...s, layers: s.layers.map((l) => (l.id.startsWith('poi_') && 'filter' in l && l.filter ? { ...l, filter: ['all', l.filter, ['!', OURS]] } as unknown as typeof l : l)) });
+const dress = (night: boolean) => (_: unknown, next: StyleSpecification): StyleSpecification => ({ ...(night ? nightStyle(bare(next)) : bare(next)), sky: SKY[night ? 'dark' : 'light'] });
+/** A stop's sign: a white bus or train on a blue square, drawn once at three times its size so it stays sharp. */
+function sign(n: 'bus' | 'train') {
+  const c = document.createElement('canvas').getContext('2d')!; c.canvas.width = c.canvas.height = 90; c.scale(3, 3);
+  c.fillStyle = '#fff'; c.beginPath(); c.roundRect(0.5, 0.5, 29, 29, 8.5); c.fill(); c.fillStyle = '#1b67e3'; c.beginPath(); c.roundRect(2.5, 2.5, 25, 25, 6.5); c.fill();
+  c.translate(5.7, 5.7); c.scale(0.775, 0.775); c.fillStyle = '#fff'; c.fill(new Path2D(SOLID[n]), 'evenodd'); return c.getImageData(0, 0, 90, 90);
+}
+/** Logos for the markers, by agency. A vehicle of an agency that is not here gets the bus or train drawing. */
+const LOGOS: Record<string, { src: string; w: number; h: number }> = { TTC: { src: '/logos/ttc.svg', w: 36, h: 14 } };
 const BOUNDS: [[number, number], [number, number]] = [[-80.4, 43.2], [-78.4, 44.3]];
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,11 +64,20 @@ export default function MapView() {
       if (map.getSource('lines')) return;
       map.addSource('lines', { type: 'geojson', data: fc([]) }); map.addSource('stops', { type: 'geojson', data: fc([]) });
       const round = { 'line-cap': 'round' as const, 'line-join': 'round' as const };
+      const way = { type: 'line' as const, source: 'lines', filter: ['==', ['get', 'kind'], 'way'] as any, layout: round };
+      map.addLayer({ ...way, id: 'way-glow', paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 10, 15, 22], 'line-opacity': 0.24, 'line-blur': 2 } });
+      map.addLayer({ ...way, id: 'way', paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 15, 5], 'line-opacity': 0.7 } });
       map.addLayer({ id: 'ride-case', type: 'line', source: 'lines', filter: ['==', ['get', 'kind'], 'ride'], layout: round, paint: { 'line-color': css('--map-case'), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 15, 11], 'line-opacity': ['case', ['get', 'faded'], 0.3, 0.9] } });
       map.addLayer({ id: 'ride', type: 'line', source: 'lines', filter: ['==', ['get', 'kind'], 'ride'], layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'line-opacity': ['case', ['get', 'faded'], 0.4, 1] } });
       map.addLayer({ id: 'walk', type: 'line', source: 'lines', filter: ['==', ['get', 'kind'], 'walk'], layout: round, paint: { 'line-color': css('--map-walk'), 'line-width': 4, 'line-dasharray': [0.1, 1.9] } });
-      map.addLayer({ id: 'stop-dot', type: 'circle', source: 'stops', paint: { 'circle-color': css('--map-stop'), 'circle-stroke-color': css('--map-walk'), 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'kind'], 'end', 8, 'board', 7, 'alight', 7, 'via', 2.5, 1.5], 14, ['match', ['get', 'kind'], 'end', 8, 'board', 7, 'alight', 7, 'via', 3, 4.5]], 'circle-stroke-width': ['match', ['get', 'kind'], 'end', 4, 'board', 3, 'alight', 3, 1.5] } });
-      map.addLayer({ id: 'stop-name', type: 'symbol', source: 'stops', filter: ['any', ['in', ['get', 'kind'], ['literal', ['end', 'board', 'alight']]], ['>=', ['zoom'], 15.5]], layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-max-width': 11, 'text-optional': true, 'symbol-sort-key': ['match', ['get', 'kind'], 'end', 0, 'board', 1, 'alight', 2, 3] }, paint: { 'text-color': css('--map-ink'), 'text-halo-color': css('--map-case'), 'text-halo-width': 1.8 } });
+      map.addSource('all', { type: 'geojson', data: fc([]) }); for (const n of ['bus', 'train'] as const) if (!map.hasImage(n + '-sign')) map.addImage(n + '-sign', sign(n), { pixelRatio: 3 });
+      const big = ['in', ['get', 'kind'], ['literal', ['end', 'board', 'alight']]], image = ['concat', ['case', ['get', 'rail'], 'train', 'bus'], '-sign'], size = (...z: number[]) => ['interpolate', ['linear'], ['zoom'], 10, z[0], 14, z[1], 17, z[2]] as any;
+      // Close up, every stop. Further out only the ones this screen is about, thinned where they would pile up
+      map.addLayer({ id: 'all-sign', type: 'symbol', source: 'all', minzoom: 15, layout: { 'icon-image': image as any, 'icon-size': size(0.5, 0.55, 0.8), 'icon-padding': 1, 'text-field': ['step', ['zoom'], '', 15, ['case', ['get', 'rail'], ['get', 'name'], ''], 16.5, ['get', 'name']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-max-width': 10, 'text-optional': true }, paint: { 'text-color': css('--map-ink'), 'text-halo-color': css('--map-case'), 'text-halo-width': 1.6 } });
+      map.addLayer({ id: 'stop-sign', type: 'symbol', source: 'stops', filter: ['all', ['!', ['get', 'place']], ['!', big]] as any, layout: { 'icon-image': image as any, 'icon-size': size(0.48, 0.7, 0.95), 'icon-padding': 0 } });
+      map.addLayer({ id: 'stop-sign-big', type: 'symbol', source: 'stops', filter: ['all', ['!', ['get', 'place']], big] as any, layout: { 'icon-image': image as any, 'icon-size': size(0.85, 1, 1.2), 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+      map.addLayer({ id: 'place-dot', type: 'circle', source: 'stops', filter: ['get', 'place'] as any, paint: { 'circle-color': css('--map-stop'), 'circle-stroke-color': css('--map-walk'), 'circle-radius': 9, 'circle-stroke-width': 4.5 } });
+      map.addLayer({ id: 'stop-name', type: 'symbol', source: 'stops', filter: ['any', ['in', ['get', 'kind'], ['literal', ['end', 'board', 'alight']]], ['>=', ['zoom'], 15.5]], layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 1.45], 'text-max-width': 11, 'text-optional': true, 'symbol-sort-key': ['match', ['get', 'kind'], 'end', 0, 'board', 1, 'alight', 2, 3] }, paint: { 'text-color': css('--map-ink'), 'text-halo-color': css('--map-case'), 'text-halo-width': 1.8 } });
     };
 
     /** Turns the arrow to the vehicle's heading as it looks on the turned, tilted map, by projecting a point just ahead of it. */
@@ -88,22 +108,23 @@ export default function MapView() {
     const vehicle = (v: SceneVehicle, onVehicle?: (id: string) => void) => {
       let x = markers.get(v.id);
       if (!x) {
-        const b = document.createElement('button'); b.type = 'button';
-        b.innerHTML = `<span class="veh-arrow"><svg viewBox="0 0 26 22" aria-hidden="true"><path d="M13 3 23 20H3z" /><path d="M13 3 23 20H3z" /></svg></span><span class="veh-body">${v.rail ? trainSvg : busSvg}<b></b><i class="veh-eta"></i></span><span class="veh-tag"></span>`;
+        const b = document.createElement('button'), logo = LOGOS[v.agency ?? 'TTC']; b.type = 'button';
+        b.innerHTML = `<span class="veh-arrow"><svg viewBox="0 0 28 30" aria-hidden="true"><path d="M14 2 26 28 14 19.5 2 28z" /><path d="M14 2 26 28 14 19.5 2 28z" /></svg></span><span class="veh-body${logo ? ' has-logo' : ''}">${logo ? `<span class="veh-logo"><img src="${logo.src}" width="${logo.w}" height="${logo.h}" alt="" draggable="false"></span>` : v.rail ? trainSvg : busSvg}<b></b><i class="veh-eta"></i></span><span class="veh-tag"></span>`;
         x = { v, look: '', w: 52, h: 25, el: b, m: new Marker({ element: b }).setLngLat([v.lon, v.lat]).addTo(map) };
         markers.set(v.id, x);
       }
       const { el: b, m } = x; x.v = v;
-      b.className = `veh veh-${v.tone}${v.due ? ' veh-due' : ''}${v.bunched ? ' veh-bunched' : ''}${v.estimated ? ' veh-est' : ''}${v.age > FEED_MAX_AGE ? ' veh-old' : ''} maplibregl-marker`;
+      b.className = `veh veh-${v.tone}${v.due ? ' veh-due' : ''}${v.picked ? ' veh-picked' : ''}${v.bunched ? ' veh-bunched' : ''}${v.estimated ? ' veh-est' : ''}${v.age > FEED_MAX_AGE ? ' veh-old' : ''} maplibregl-marker`;
       b.onclick = onVehicle ? (e) => { e.stopPropagation(); onVehicle(v.id); } : null; b.tabIndex = v.tone === 'other' ? -1 : 0;
       if (v.color) { b.style.setProperty('--badge', v.color); b.style.setProperty('--badge-ink', v.ink || '#fff'); }
-      b.style.zIndex = v.due ? '4' : v.tone === 'mine' ? '3' : v.tone === 'next' ? '2' : '1';
+      b.style.zIndex = v.picked ? '5' : v.due ? '4' : v.tone === 'mine' ? '3' : v.tone === 'next' ? '2' : '1';
       const arrow = b.children[0] as HTMLElement; arrow.style.display = v.bearing === null ? 'none' : '';
       // A train's place is worked out from station times, so its time is marked as approximate
       const eta = v.eta ? (v.estimated ? '~' : '') + v.eta : '', look = `${v.label}|${eta}|${v.tone}`;
       if (look !== x.look) { const body = b.children[1] as HTMLElement; x.look = look; body.querySelector('b')!.textContent = v.label; body.querySelector('i')!.textContent = eta; x.w = body.offsetWidth; x.h = body.offsetHeight; }
       (b.children[2] as HTMLElement).textContent = v.estimated && !eta ? 'estimated' : ''; point(x);
       b.setAttribute('aria-label', `${v.label}. ${v.due ? 'Next to arrive. ' : ''}${v.eta ? `${v.eta} to your stop. ` : ''}${v.title}`);
+      if (onVehicle) b.setAttribute('aria-pressed', String(!!v.picked)); else b.removeAttribute('aria-pressed');
       m.setLngLat([v.lon, v.lat]);
     };
 
@@ -113,7 +134,8 @@ export default function MapView() {
       const now = JSON.stringify([s.lines, s.stops]); if (now !== drawn) {
       drawn = now;
       (map.getSource('lines') as GeoJSONSource).setData(fc(s.lines.filter((l) => l.coords.length > 1).map((l) => ({ type: 'Feature', properties: { kind: l.kind, color: l.color, faded: !!l.faded }, geometry: { type: 'LineString', coordinates: l.coords } }))));
-      (map.getSource('stops') as GeoJSONSource).setData(fc(s.stops.map((p) => ({ type: 'Feature', properties: { kind: p.kind, name: p.name, id: p.id || '' }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
+      (map.getSource('stops') as GeoJSONSource).setData(fc(s.stops.map((p) => ({ type: 'Feature', properties: { kind: p.kind, name: p.name, id: p.id || '', place: !!p.place, rail: !!p.rail }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
+      map.setFilter('all-sign', ['!', ['in', ['get', 'id'], ['literal', s.stops.map((p) => p.id || '')]]]);
       }
       const on = new Set(s.vehicles.map((v) => v.id));
       for (const [id, x] of markers) if (!on.has(id)) { x.m.remove(); markers.delete(id); }
@@ -127,16 +149,20 @@ export default function MapView() {
     // Vehicles under the panel or the dock would only shine through the glass and get in the way of the text
     const cover = () => { const over = ['.pane', '.dock-bar'].map((q) => document.querySelector(q)?.getBoundingClientRect()).filter((r) => !!r?.width) as DOMRect[]; for (const x of markers.values()) { const q = map.project(x.m.getLngLat()); x.el.toggleAttribute('data-under', over.some((r) => q.x > r.left && q.x < r.right && q.y - x.h / 2 > r.top - 4 && q.y < r.bottom)); } };
     document.addEventListener('scroll', cover, { capture: true, passive: true });
-    map.on('style.load', () => { layers(); ready = true; drawn = ''; draw(scene.value); });
+    const everyStop = () => { const list = stops.value?.all(); if (ready && list) (map.getSource('all') as GeoJSONSource).setData(fc(list.map((p) => ({ type: 'Feature', properties: { id: p.id, name: p.routes.some(isRail) ? p.name.split(' - ')[0] : p.name, rail: p.routes.some(isRail) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })))); }, stopAll = effect(everyStop);
+    map.on('style.load', () => { layers(); ready = true; drawn = ''; everyStop(); draw(scene.value); });
     // The glass sheet needs a copy of each frame, and the frame is only readable right here
     map.on('render', () => { cover(); const red = css('--badge'); copyMap(map.getCanvas(), [...markers.values()].map(({ m, v, w, h }) => { const p = map.project(m.getLngLat()), k = v.tone === 'other' ? 0.82 : 1; return { x: p.x, y: p.y, w: w * k, h: h * k, color: v.age > FEED_MAX_AGE ? '#5b6678' : v.color || red, alpha: v.tone === 'other' ? 0.6 : 1 }; })); });
-    map.on('rotate', () => markers.forEach(point)); map.on('pitch', () => markers.forEach(point)); map.on('moveend', () => markers.forEach(point));
+    let far = false; const scale = () => { const f = map.getZoom() < 12.2; if (f === far) return; far = f; el.current?.classList.toggle('is-far', f); for (const x of markers.values()) { const body = x.el.children[1] as HTMLElement; x.w = body.offsetWidth; x.h = body.offsetHeight; point(x); } };
+    map.on('zoom', scale); map.on('rotate', () => markers.forEach(point)); map.on('pitch', () => markers.forEach(point)); map.on('moveend', () => markers.forEach(point));
     map.on('load', () => { el.current?.classList.add('is-ready'); showGlass(); });
     map.on('click', (e) => {
       const pick = picking.value; if (pick) { pick({ lat: e.lngLat.lat, lon: e.lngLat.lng }); return; }
       const box: [[number, number], [number, number]] = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
-      const f = map.queryRenderedFeatures(box, { layers: ['stop-dot'] }).find((x) => x.properties.id);
-      if (f && page.value.parts[0] !== 'stop') go('/stop/' + f.properties.id); else lowerSheet();
+      // The sign nearest the finger, unless it is the stop already open
+      const away = (x: { geometry: unknown }) => { const q = map.project((x.geometry as { coordinates: [number, number] }).coordinates); return Math.hypot(q.x - e.point.x, q.y - e.point.y); };
+      const [f] = map.queryRenderedFeatures(box, { layers: ['stop-sign-big', 'stop-sign', 'all-sign'] }).filter((x) => x.properties.id && !(page.value.parts[0] === 'stop' && page.value.parts[1] === x.properties.id)).sort((a, b) => away(a) - away(b));
+      if (f) go('/stop/' + f.properties.id); else lowerSheet();
     });
     const stopScene = effect(() => { refit.value; draw(scene.value); });
     const stopTheme = effect(() => { const d = dark.value; if (d === shownDark) return; shownDark = d; ready = false; map.setStyle(STYLE, { transformStyle: dress(d), diff: false }); });
@@ -145,7 +171,7 @@ export default function MapView() {
     const stopDown = effect(() => { down.value; if (ready && framed.length && !touched) frame(framed); });
     let shownPage = page.peek(); const stopPage = effect(() => { if (page.value !== shownPage) { shownPage = page.value; following.value = false; } });
     const stopMe = effect(() => { const h = live.value ?? here.value; if (h && live.value && following.peek()) centre(h); if (h) meMarker.setLngLat([h.lon, h.lat]).addTo(map); else meMarker.remove(); });
-    return () => { document.removeEventListener('scroll', cover, { capture: true }); stopScene(); stopTheme(); stopDown(); stopMe(); stopPage(); stopSpot(); map.remove(); };
+    return () => { document.removeEventListener('scroll', cover, { capture: true }); stopScene(); stopTheme(); stopDown(); stopMe(); stopPage(); stopSpot(); stopAll(); map.remove(); };
   }, []);
   return <div class="map" ref={el} role="region" aria-label="Live map" />;
 }

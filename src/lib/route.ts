@@ -3,11 +3,13 @@
 // ttc-live by Amir Patel, MIT licence. See NOTICE.md.
 import type { TripUpdate, Vehicle } from './gtfsrt.ts';
 import { freshUpdate, isRail, type Live } from './live.ts';
-import { callsAt, findTrip, offsets, tripStops, type Meta, type RouteFile } from './schedule.ts';
-import { pointAt, project, shapeOf } from './shape.ts';
+import { callsAt, findTrip, offsets, tripStops, type Call, type Meta, type RouteFile } from './schedule.ts';
+import { makeShape, pointAt, project, shapeOf, slice } from './shape.ts';
 
 export const BUNCHED_METRES = 300;
 const OFF_LINE_METRES = 400;
+/** Further from its line than this, a vehicle is probably on a detour, and the usual line would show the wrong streets. */
+const DETOUR_METRES = 100;
 
 export interface Placed {
   id: string; tripId: string; headsign: string; lat: number; lon: number; bearing: number | null; along: number; age: number;
@@ -16,11 +18,25 @@ export interface Placed {
 export interface Gap { ahead: string; behind: string; metres: number; seconds: number; fromStop: string; toStop: string; long: boolean }
 export interface RouteView { placed: Placed[]; offLine: Vehicle[]; gaps: Gap[]; headway: number | null; pattern: number; stops: { id: string; along: number }[]; length: number }
 
-export const mainPattern = (file: RouteFile, dir: number) => {
-  let best = -1;
-  file.patterns.forEach((p, i) => { if (p.d === dir && (best < 0 || p.n > file.patterns[best].n)) best = i; });
-  return best;
+/** The version of a route to draw: the one that covers the most ground over all its trips, so a frequent short branch does not
+ *  stand in for the whole line. With a stop chosen, only versions that you can board there count. */
+export const mainPattern = (file: RouteFile, dir: number, stop = '') => {
+  const all = file.patterns.map((p, i) => ({ i, work: p.d === dir ? p.n * (p.x[p.x.length - 1] || 1) : -1, here: !!stop && p.s.slice(0, -1).some((k) => file.stops[k] === stop) })).filter((x) => x.work >= 0), serving = all.filter((x) => x.here);
+  return (serving.length ? serving : all).reduce((a, b) => (b.work > a.work ? b : a), { i: -1, work: -1 }).i;
 };
+
+/** The streets a vehicle still has to cover to reach a call's stop. Empty when it is off its line or has nowhere left to go. */
+export function wayToStop(file: RouteFile, call: Pick<Call, 'pattern' | 'index' | 'stopId' | 'dir'>, at: { lat: number; lon: number; seq?: number }, stop?: { lat: number; lon: number }): [number, number][] {
+  let p = file.patterns[call.pattern], index = call.index;
+  // A trip only the live feed knows has no pattern of its own, so it borrows the busiest one that serves the stop
+  if (!p) { [p] = file.patterns.filter((x) => x.d === call.dir && x.s.some((k) => file.stops[k] === call.stopId)).sort((a, b) => b.n - a.n); index = p?.s.findIndex((k) => file.stops[k] === call.stopId) ?? -1; }
+  if (!p || file.stops[p.s[index]] !== call.stopId) return [];
+  const s = shapeOf(file, p.g), k = s.length / (p.x[p.x.length - 1] || 1), about = p.x[index] * k, spot = stop && project(s, stop.lat, stop.lon, about);
+  // Only the part before the stop counts, because a line can pass the same corner twice. The stop's own position is more exact than its distance in the schedule
+  const before = makeShape(slice(s, 0, spot && spot.off < DETOUR_METRES && Math.abs(spot.along - about) < 300 ? spot.along : about)), hint = at.seq ? p.x[at.seq - p.q] : undefined;
+  const near = project(before, at.lat, at.lon, hint === undefined ? undefined : hint * k);
+  return near.off > DETOUR_METRES || before.length - near.along < 20 ? [] : [[at.lon, at.lat], ...slice(before, near.along, before.length)];
+}
 
 /** A train sits between its last and next station, by how much of the scheduled run is left. Always an estimate. */
 export function placeTrain(file: RouteFile, u: TripUpdate, now: number) {
@@ -37,8 +53,8 @@ export function placeTrain(file: RouteFile, u: TripUpdate, now: number) {
   return { lat, lon, along, pattern: t.pattern, next: next.stopId };
 }
 
-export function routeView(meta: Meta, file: RouteFile, dir: number, live: Live, now: number): RouteView {
-  const pi = mainPattern(file, dir), p = file.patterns[pi];
+export function routeView(meta: Meta, file: RouteFile, dir: number, live: Live, now: number, stop = ''): RouteView {
+  const pi = mainPattern(file, dir, stop), p = file.patterns[pi];
   const empty: RouteView = { placed: [], offLine: [], gaps: [], headway: null, pattern: pi, stops: [], length: 0 };
   if (!p) return empty;
   const shape = shapeOf(file, p.g), k = shape.length / (p.x[p.x.length - 1] || 1), stops = p.s.map((s, i) => ({ id: file.stops[s], along: p.x[i] * k }));

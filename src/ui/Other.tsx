@@ -48,7 +48,7 @@ export function AboutScreen() {
     <p>Live vehicles, arrivals and alerts: TTC GTFS-Realtime. Contains information licensed under the <a href="https://open.toronto.ca/open-data-license/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>.</p>
     {f && <p>TTC schedule {f.version}, valid {d(f.start)} to {d(f.end)}.</p>}
     <p>Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. The map service can see the area you are viewing.</p></section>
-    <section class="card form"><h2>This app</h2><p>A personal project, not run by the TTC. Times can be wrong, so allow extra time for trips that matter.</p><p>Bunching rule from <a href="https://github.com/amirpatel32003/ttc-live" target="_blank" rel="noopener">ttc-live</a> by Amir Patel, MIT licence.</p><p><a href={REPO} target="_blank" rel="noopener">Source code and contact</a></p></section></>;
+    <section class="card form"><h2>This app</h2><p>A personal project, not run or endorsed by the TTC. The TTC logo is the TTC’s trademark and only marks its vehicles. Times can be wrong, so allow extra time for trips that matter.</p><p>Bunching rule from <a href="https://github.com/amirpatel32003/ttc-live" target="_blank" rel="noopener">ttc-live</a> by Amir Patel, MIT licence.</p><p><a href={REPO} target="_blank" rel="noopener">Source code and contact</a></p></section></>;
 }
 
 export function LoginScreen() {

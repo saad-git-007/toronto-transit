@@ -6,6 +6,10 @@
 - **Trip planning and address search**: [Transitous](https://transitous.org/) and [its sources](https://transitous.org/sources/).
 - **Map**: [OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://www.openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright). The night map is a recoloured copy of the Liberty style, made in the browser.
 
+## Logos
+
+The TTC logo on the vehicle markers (`public/logos/ttc.svg`, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Logo_of_the_Toronto_Transit_Commission.svg)) is a trademark of the Toronto Transit Commission. It is used only to show who runs a vehicle. The MIT licence of this project does not cover it.
+
 ## Code
 
 The bunching rule and the way gaps are measured along a route (`src/lib/route.ts`) come from **ttc-live**:

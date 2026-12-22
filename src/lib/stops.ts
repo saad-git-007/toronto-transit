@@ -2,7 +2,7 @@ import type { StopLookup } from './match.ts';
 
 export interface StopsFile { id: string[]; code: string[]; name: string[]; lat: number[]; lon: number[]; routes: string[]; wheelchair: number[] }
 export interface Stop { id: string; code: string; name: string; lat: number; lon: number; routes: string[]; wheelchair: boolean }
-export interface StopIndex extends StopLookup { get(id: string): Stop | undefined; around(lat: number, lon: number, metres: number, limit: number): (Stop & { metres: number })[]; size: number }
+export interface StopIndex extends StopLookup { get(id: string): Stop | undefined; around(lat: number, lon: number, metres: number, limit: number): (Stop & { metres: number })[]; all(): Stop[]; size: number }
 
 export function metresBetween(aLat: number, aLon: number, bLat: number, bLon: number): number {
   const k = Math.PI / 180, x = (bLon - aLon) * k * Math.cos(((aLat + bLat) / 2) * k), y = (bLat - aLat) * k;
@@ -23,6 +23,7 @@ export function stopIndex(f: StopsFile): StopIndex {
   };
   return {
     size: f.id.length,
+    all: () => f.id.map((_, i) => make(i)),
     get: (id) => { const i = byId.get(id); return i === undefined ? undefined : make(i); },
     around: (lat, lon, metres, limit) => scan(lat, lon, metres).slice(0, limit).map(([i, m]) => ({ ...make(i), metres: m })),
     near: (lat, lon, metres, routeId) => scan(lat, lon, metres).filter(([i]) => f.routes[i].split(' ').includes(routeId)).map(([i]) => f.id[i]),

@@ -61,7 +61,7 @@ function App() {
       <main class="sheet">
         <div class="pane glass" aria-hidden="true"><Lens at={k + level} /></div>
         <Handle title={name ? title : 'Search and favourites'} />
-        <div class="sheet-in"><TopNav />{name && !['near', 'routes', 'alerts', 'trip'].includes(name) && <button type="button" class="backlink" onClick={back}><Icon n="back" size={16} />Back</button>}<FeedNote /><div class="screen" key={k}><Screen /></div>{name !== 'trip' && <MapCredit />}</div>
+        <div class="sheet-in"><TopNav />{name && !['near', 'routes', 'alerts', 'trip'].includes(name) && <button type="button" class="backlink" onClick={back}><Icon n="back" size={20} />Back</button>}<FeedNote /><div class="screen" key={k}><Screen /></div>{name !== 'trip' && <MapCredit />}</div>
       </main>
     </div>
     <div class="toasts" role="status">{toast.value && <p class="toast" key={toast.value.id}>{toast.value.text}</p>}</div>

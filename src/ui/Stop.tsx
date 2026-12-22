@@ -6,6 +6,8 @@ import { alertsAtStop, isAccess, isMajor } from '../lib/alerts.ts';
 import { clock } from '../lib/time.ts';
 import { scene, type SceneVehicle } from '../scene.ts';
 import { ageText } from '../lib/live.ts';
+import { wayToStop } from '../lib/route.ts';
+import { vehicleInk } from './Plan.tsx';
 import { AlertLine, delayText, Empty, Loading, Mark, RouteBadge, Star, until, useRoutes } from './bits.tsx';
 
 export function StopScreen() {
@@ -17,11 +19,15 @@ export function StopScreen() {
   useEffect(() => { if (!quiet) return; let on = true; const ask = () => api('next-train/' + id).then((r) => r.json()).then((l) => { if (on && Array.isArray(l)) backup.value = l.map((x: any) => ({ ...x, at: now.value })); }).catch(() => {}); const t = setTimeout(ask, 2500), i = setInterval(ask, 30000); return () => { on = false; clearTimeout(t); clearInterval(i); }; }, [quiet, id]);
   const groups = new Map<string, LiveCall[]>();
   for (const c of list) { const h = headsign(c.call.headsign), k = `${c.route}|${h.branch}|${h.towards}`; groups.set(k, [...(groups.get(k) ?? []), c]); }
+  // The path on the map belongs to the next one to arrive, until you tap another
+  const picked = useSignal(''); useEffect(() => { picked.value = ''; }, [id]);
   useEffect(() => {
     if (!s) return;
-    const soon = list.filter((c) => c.vehicle && c.state === 'running').slice(0, 6), vehicles: SceneVehicle[] = soon.map((c, i) => ({ id: c.vehicle!.id, lat: c.vehicle!.lat, lon: c.vehicle!.lon, bearing: c.vehicle!.bearing, label: headsign(c.call.headsign).branch || c.route, tone: i < 2 ? 'mine' : 'next', age: now.value - c.vehicle!.timestamp, estimated: false, rail: false, eta: c.live ? until(c.time) : undefined, due: c.live && c === soon.find((x) => x.live), title: `Position ${ageText(now.value - c.vehicle!.timestamp)}` }));
-    scene.value = { key: `stop${id}${soon.length ? 'v' : ''}`, lines: [], stops: [{ lat: s.lat, lon: s.lon, name: s.name, kind: 'end', id }], vehicles, fit: [[s.lon - 0.003, s.lat - 0.002], [s.lon + 0.003, s.lat + 0.002], ...soon.slice(0, 2).map((c) => [c.vehicle!.lon, c.vehicle!.lat] as [number, number])] };
-  }, [s, live.value, now.value, ready]);
+    const soon = list.filter((c) => c.vehicle && c.state === 'running').slice(0, 6), vehicles: SceneVehicle[] = soon.map((c, i) => ({ id: c.vehicle!.id, lat: c.vehicle!.lat, lon: c.vehicle!.lon, bearing: c.vehicle!.bearing, label: headsign(c.call.headsign).branch || c.route, tone: i < 2 || c.vehicle!.id === picked.value ? 'mine' : 'next', picked: c.vehicle!.id === picked.value, age: now.value - c.vehicle!.timestamp, estimated: false, rail: false, eta: c.live ? until(c.time) : undefined, due: c.live && c === soon.find((x) => x.live), title: `Position ${ageText(now.value - c.vehicle!.timestamp)}` }));
+    const wayOf = (c: LiveCall) => { const f = files.value.get(c.route); return f ? wayToStop(f, c.call, c.vehicle!, s) : []; }, mine = soon.find((c) => c.vehicle!.id === picked.value), shown = mine ?? soon.find((c) => c.live), way = shown ? wayOf(shown) : [];
+    const onVehicle = (v: string) => { const c = soon.find((x) => x.vehicle!.id === v); picked.value = v === picked.value ? '' : v; if (picked.value && c && !wayOf(c).length) say('No path to show. This one is at the stop, or off its usual streets.'); };
+    scene.value = { key: `stop${id}${soon.length ? 'v' : ''}${mine ? picked.value : ''}`, onVehicle, lines: shown ? [{ coords: way, color: vehicleInk(shown.route), kind: 'way' }] : [], stops: [{ lat: s.lat, lon: s.lon, name: s.name, kind: 'end', id, rail }], vehicles, fit: [[s.lon - 0.003, s.lat - 0.002], [s.lon + 0.003, s.lat + 0.002], ...way, ...(mine ? [mine] : soon.slice(0, 2)).map((c) => [c.vehicle!.lon, c.vehicle!.lat] as [number, number])] };
+  }, [s, live.value, now.value, ready, picked.value]);
   if (!stops.value) return <Loading what="Loading stops" />;
   if (!s) return <Empty icon="near" title={`Stop ${id} is not in the schedule`}><a href="#/near">See nearby stops</a></Empty>;
   const favId = 'stop:' + id, fav = byId.value.get(favId), notes = alertsAtStop(alerts.value, id, ids, now.value).sort((a, b) => +isMajor(b) - +isMajor(a));

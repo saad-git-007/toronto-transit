@@ -10,7 +10,8 @@ A phone-first web app for the TTC. It answers one question: what is my best way 
 - **Favourite** trips, routes, stops and places, with live times on the home screen.
 - **Follow** vehicles on a live map you can turn and tilt into 3D, with gaps and bunching along a route.
 - **Honest times.** Every time says Live, Live estimate (subway) or Scheduled. Old positions turn grey.
-- **On the map**, each vehicle shows its number and the minutes to your stop. The next one to arrive pulses.
+- **On the map**, each vehicle shows its number and the minutes to your stop. The next one to arrive pulses, with its path to your stop drawn in. Tap another vehicle to see its path instead.
+- **Every TTC stop** is on the map as a blue sign. Tap one to see what is coming.
 
 This is a personal project and is not run by the TTC. Times can be wrong. For questions, [open an issue](https://github.com/saad-git-007/toronto-transit/issues).
 
@@ -67,4 +68,4 @@ The app sends your start and destination to Transitous when you search, and the 
 
 ## Licence
 
-Code: [MIT](LICENSE). Data and borrowed code: [NOTICE.md](NOTICE.md).
+Code: [MIT](LICENSE). Data, borrowed code and the TTC logo: [NOTICE.md](NOTICE.md).

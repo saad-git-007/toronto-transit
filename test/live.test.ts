@@ -4,7 +4,7 @@ import { arrivalsAt, freshness, headsign, noLive, resolveCall, type Live } from 
 import { rank, retime, type Option } from '../src/lib/options.ts';
 import { alertsFor } from '../src/lib/alerts.ts';
 import { makeShape, pointAt, project } from '../src/lib/shape.ts';
-import { placeTrain, routeView } from '../src/lib/route.ts';
+import { mainPattern, placeTrain, routeView, wayToStop } from '../src/lib/route.ts';
 import { callsAt, type Meta, type RouteFile } from '../src/lib/schedule.ts';
 import { serviceDayStart } from '../src/lib/time.ts';
 
@@ -56,6 +56,21 @@ describe('route view', () => {
   it('works out the next stop from the position, not from the stop number in the vehicle feed', () => {
     const g: RouteFile = { ...f, shapes: [enc([[43.65, -79.4], [43.65, -79.37]])] }, l = state([], [at('t0', -79.396, { stopId: 'A' }), at('t1', -79.38, { stopId: '7767' })]), next = Object.fromEntries(routeView(meta, g, 0, l, now).placed.map((p) => [p.tripId, p.next]));
     expect(next.t0).toBe('B'); expect(next.t1).toBe('C');
+  });
+  it('shows the version of a route that covers the most ground, or one that serves the chosen stop', () => {
+    const [p] = file.patterns, g: RouteFile = { ...file, stops: ['A', 'B', 'C', 'D', 'E', 'F'], patterns: [{ ...p, n: 9, s: [1, 2], x: [0, 800] }, { ...p, n: 5 }, { ...p, n: 1, s: [0, 4, 5], x: [0, 900, 1900] }] };
+    expect(mainPattern(g, 0)).toBe(1); expect(mainPattern(g, 0, 'B')).toBe(1); expect(mainPattern(g, 0, 'E')).toBe(2);
+    expect(mainPattern(g, 0, 'F')).toBe(1); // the end of the line, where nobody boards
+    expect(mainPattern(g, 1)).toBe(-1);
+  });
+  it('draws the way from a vehicle to a stop, and nothing when that would be wrong', () => {
+    const g: RouteFile = { ...f, shapes: [enc([[43.65, -79.4], [43.65, -79.37]])] }, c = { pattern: 0, index: 2, stopId: 'C', dir: 0 }, end = -79.4 + 0.03 * (1600 / 2400), way = wayToStop(g, c, { lat: 43.6501, lon: -79.396 });
+    expect(way[0]).toEqual([-79.396, 43.6501]); expect(way[way.length - 1][0]).toBeCloseTo(end, 4); expect(way.every(([x], i) => !i || x >= way[i - 1][0] - 1e-6)).toBe(true);
+    expect(wayToStop(g, c, { lat: 43.6501, lon: -79.396 }, { lat: 43.6501, lon: end + 0.0006 }).at(-1)![0]).toBeCloseTo(end + 0.0006, 5); // ends beside the stop itself
+    expect(wayToStop(g, c, { lat: 43.65, lon: -79.372 })).toEqual([]); // already past the stop
+    expect(wayToStop(g, c, { lat: 43.653, lon: -79.396 })).toEqual([]); // 330 m off its line, on a detour
+    expect(wayToStop(g, { ...c, pattern: -1, index: 9 }, { lat: 43.65, lon: -79.396 }).length).toBeGreaterThan(1); // a trip only the live feed knows
+    expect(wayToStop(g, { ...c, stopId: 'B' }, { lat: 43.65, lon: -79.396 })).toEqual([]); // the stop does not match the pattern
   });
   it('places a train between stations', () => {
     const g: RouteFile = { ...make('1'), shapes: [enc([[43.65, -79.4], [43.65, -79.37]])] };
