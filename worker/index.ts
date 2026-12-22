@@ -1,12 +1,14 @@
 // The only server code: a private login, a relay for the TTC feeds (they do not allow browser calls), and saved items.
 import { filterFeed } from './filter.ts';
 
-interface Env {
+export interface Env {
   DB: D1Database; ASSETS: Fetcher;
   /** Secrets, set with `wrangler secret put`. */
   PASSCODE: string; SESSION_KEY: string;
   /** Optional: a self-hosted MOTIS behind a Cloudflare Tunnel, used instead of Transitous. */
   PLANNER_ORIGIN?: string; PLANNER_KEY?: string;
+  /** No passcode and nothing saved on the server. Only set in code, by the Pages copy, so a forgotten passcode never opens the app. */
+  OPEN?: true;
 }
 
 const DAY = 86400, SESSION_DAYS = 180, FEED = 'https://gtfsrt.ttc.ca/';
@@ -102,17 +104,19 @@ async function saved(req: Request, env: Env, id: string) {
 }
 
 export default {
-  async fetch(req, env): Promise<Response> {
+  async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url), [, api, a, b = ''] = url.pathname.split('/');
     if (api !== 'api') return env.ASSETS.fetch(req);
-    if (!env.PASSCODE || !env.SESSION_KEY) return json({ error: 'The app has no passcode yet. Set PASSCODE and SESSION_KEY.' }, 503);
+    const open = env.OPEN === true;
+    if (!open && (!env.PASSCODE || !env.SESSION_KEY)) return json({ error: 'The app has no passcode yet. Set PASSCODE and SESSION_KEY.' }, 503);
     // Another site cannot make this browser change anything
     const origin = req.headers.get('origin');
     if (req.method !== 'GET' && origin && origin !== url.origin) return json({ error: 'Not allowed' }, 403);
+    if (open && (a === 'saved' || a === 'login' || a === 'logout')) return json({ error: 'Not found' }, 404);
     if (a === 'login' && req.method === 'POST') return login(req, env, url);
-    if (!(await loggedIn(req, env))) return json({ error: 'Log in first' }, 401);
+    if (!open && !(await loggedIn(req, env))) return json({ error: 'Log in first' }, 401);
     if (a === 'logout' && req.method === 'POST') return json({ ok: true }, 200, { 'set-cookie': cookie('', 0, url.protocol === 'https:') });
-    if (a === 'session') return json({ ok: true, planner: env.PLANNER_ORIGIN ? '/api/planner' : '' });
+    if (a === 'session') return json({ ok: true, open, planner: env.PLANNER_ORIGIN ? '/api/planner' : '' });
     if (a === 'feed') return feed(b, url);
     if (a === 'next-train') return nextTrains(b);
     if (a === 'saved') return saved(req, env, decodeURIComponent(b));

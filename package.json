@@ -8,10 +8,10 @@
     "schedule": "node scripts/build-schedule.mjs",
     "stage1": "tsx scripts/match-test.ts",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "wrangler dev",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p worker && tsc --noEmit -p functions"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",

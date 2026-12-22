@@ -41,10 +41,12 @@ export async function api(path: string, init: RequestInit = {}): Promise<Respons
 }
 /** This device has logged in before, so it may open offline with the schedule and its own copy of favourites. */
 const known = stored('known', false);
+/** This copy of the app has no passcode, so favourites are kept on this device and never sent to the server. */
+export const open = stored('open', false);
 export async function checkSession() {
   try {
     const r = await api('session');
-    if (r.ok) { planner.value = (await r.json()).planner || TRANSITOUS; session.value = 'in'; known.value = true; loadSaved(); }
+    if (r.ok) { const j = await r.json(); planner.value = j.planner || TRANSITOUS; open.value = !!j.open; session.value = 'in'; known.value = true; loadSaved(); }
     else if (r.status === 401) session.value = 'out';
     else throw new Error();
   } catch { session.value = known.value ? 'in' : 'offline'; }
@@ -152,15 +154,17 @@ export interface PlaceFav extends Place { icon?: 'home' | 'work' | 'pin' }
 export type Saved = { id: string; updated?: number } & ({ kind: 'trip'; data: TripFav } | { kind: 'route'; data: RouteFav } | { kind: 'stop'; data: StopFav } | { kind: 'place'; data: PlaceFav });
 export const saved = stored<Saved[]>('saved', []);
 export const byId = computed(() => new Map(saved.value.map((s) => [s.id, s])));
-export async function loadSaved() { try { const r = await api('saved'); if (r.ok) saved.value = (await r.json()).items; } catch { /* the copy on this device still shows */ } }
+export async function loadSaved() { if (open.value) return; try { const r = await api('saved'); if (r.ok) saved.value = (await r.json()).items; } catch { /* the copy on this device still shows */ } }
 export async function save(item: Saved, quiet = false) {
   const before = saved.value;
   saved.value = before.some((s) => s.id === item.id) ? before.map((s) => (s.id === item.id ? item : s)) : [...before, item];
+  if (open.value) return true;
   try { const r = await api('saved/' + encodeURIComponent(item.id), { method: 'PUT', body: JSON.stringify({ kind: item.kind, data: item.data }) }); if (!r.ok) throw new Error((await r.json()).error); return true; }
   catch (e) { if (!quiet) { saved.value = before; say(e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : 'Not saved. Check your connection and try again.'); } return false; }
 }
 export async function unsave(id: string) {
   const before = saved.value; saved.value = before.filter((s) => s.id !== id);
+  if (open.value) return;
   try { const r = await api('saved/' + encodeURIComponent(id), { method: 'DELETE' }); if (!r.ok) throw new Error(); } catch { saved.value = before; say('Not removed. Check your connection and try again.'); }
 }
 /** Remembers the hour a favourite was used, so the cards can follow the time of day. */

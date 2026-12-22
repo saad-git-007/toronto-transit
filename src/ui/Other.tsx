@@ -1,6 +1,6 @@
 import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import { alerts, login, logout, meta, now, nowSec, save, saved, say, session, theme, unsave, want, type PlaceFav, type Saved } from '../data.ts';
+import { alerts, login, logout, meta, now, nowSec, open, save, saved, say, session, theme, unsave, want, type PlaceFav, type Saved } from '../data.ts';
 import { effectName, isAccess, isActive, isMajor } from '../lib/alerts.ts';
 import type { Place } from '../lib/planner.ts';
 import { scene, emptyScene } from '../scene.ts';
@@ -24,7 +24,7 @@ export function PlacesScreen() {
   plain();
   const at = useSignal<Place | null>(null), name = useSignal(''), icon = useSignal<'home' | 'work' | 'pin'>('pin'), list = saved.value.filter((s) => s.kind === 'place') as (Saved & { kind: 'place' })[];
   const add = async (e: Event) => { e.preventDefault(); if (!at.value) return; const n = name.value.trim() || at.value.name; if (await save({ id: 'place:' + crypto.randomUUID(), kind: 'place', data: { name: n, lat: at.value.lat, lon: at.value.lon, detail: at.value.name, icon: icon.value } })) { say(`${n} saved.`); at.value = null; name.value = ''; icon.value = 'pin'; } };
-  return <><h1>Saved places</h1><p class="lead">Home, work and anywhere else you go often. Kept in your private database.</p>
+  return <><h1>Saved places</h1><p class="lead">Home, work and anywhere else you go often. {open.value ? 'Kept on this device only.' : 'Kept in your private database.'}</p>
     {list.length ? <div class="rows">{list.map((p) => <div class="row" key={p.id}><Icon n={p.data.icon === 'home' ? 'home' : p.data.icon === 'work' ? 'work' : 'pin'} /><span>{p.data.name}<small>{p.data.detail}</small></span><button type="button" class="icon-btn" aria-label={`Remove ${p.data.name}`} onClick={() => unsave(p.id)}><Icon n="trash" size={18} /></button></div>)}</div> : <Empty icon="pin" title="No saved places yet" />}
     <form class="card form" onSubmit={add}><h2>Add a place</h2><PlaceField label="Address or stop" value={at.value} allowHere onPick={(p, h) => { at.value = h ? { ...p, name: 'Where I was' } : p; }} />
       <Segments label="Kind" value={icon.value} options={[['home', 'Home'], ['work', 'Work'], ['pin', 'Other']]} onChange={(v) => { icon.value = v; if (!name.value || ['Home', 'Work'].includes(name.value)) name.value = v === 'home' ? 'Home' : v === 'work' ? 'Work' : ''; }} />
@@ -37,8 +37,8 @@ export function SettingsScreen() {
   const restore = async (f?: File) => { if (!f) return; try { const j = JSON.parse(await f.text()); if (j.app !== 'toronto-transit' || !Array.isArray(j.saved)) throw 0; let n = 0; for (const s of j.saved as Saved[]) if (await save({ id: s.id, kind: s.kind, data: s.data } as Saved)) n++; say(`${n} of ${j.saved.length} saved items restored.`); } catch { say('That file is not a backup from this app.'); } };
   return <><h1>Settings</h1>
     <section class="card form"><h2>Appearance</h2><Segments label="Theme" value={theme.value} options={[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(v) => { theme.value = v; }} /></section>
-    <section class="card form"><h2>Backup</h2><p>{saved.value.length} saved items. The file holds your saved addresses, so keep it somewhere private.</p><div class="actions"><button type="button" class="btn" onClick={download} disabled={!saved.value.length}>Export a copy</button><label class="btn">Restore from a file<input type="file" accept="application/json,.json" class="sr-only" onChange={(e) => { restore(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div></section>
-    <section class="card form"><h2>This device</h2><p>You stay logged in for 180 days. Changing the passcode logs every device out.</p><button type="button" class="btn" onClick={logout}>Log out</button></section></>;
+    <section class="card form"><h2>Backup</h2><p>{saved.value.length} saved {saved.value.length === 1 ? 'item' : 'items'}. The file holds your saved addresses, so keep it somewhere private.</p><div class="actions"><button type="button" class="btn" onClick={download} disabled={!saved.value.length}>Export a copy</button><label class="btn">Restore from a file<input type="file" accept="application/json,.json" class="sr-only" onChange={(e) => { restore(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div></section>
+    {open.value ? <section class="card form"><h2>This device</h2><p>Favourites and places are kept in this browser and are never sent to the app's server. Clearing your browser data removes them. To move them to another device, export a copy and restore it there.</p></section> : <section class="card form"><h2>This device</h2><p>You stay logged in for 180 days. Changing the passcode logs every device out.</p><button type="button" class="btn" onClick={logout}>Log out</button></section>}</>;
 }
 
 export function AboutScreen() {

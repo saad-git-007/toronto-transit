@@ -1,6 +1,6 @@
 # Toronto transit
 
-A private, phone-first web app for the TTC. It answers one question: what is my best way there right now, and where is the vehicle I need?
+A phone-first web app for the TTC. It answers one question: what is my best way there right now, and where is the vehicle I need?
 
 ![The stop and route screens in light and dark](docs/screens.jpg)
 
@@ -27,27 +27,36 @@ Open the address it prints and log in with your passcode.
 
 ## Put it online
 
-It runs on one Cloudflare Worker and one D1 database, sized to fit the free plan.
+There are two ways, both sized to fit Cloudflare's free plan. Run `npx wrangler login` first.
 
-1. `npx wrangler login`
-2. `npx wrangler d1 create transit`, then copy the `database_id` it prints into `wrangler.jsonc`.
-3. `npx wrangler d1 migrations apply transit --remote`
-4. `npx wrangler secret put PASSCODE` with a long passcode, and `npx wrangler secret put SESSION_KEY` with a random value. Changing the passcode logs every device out.
-5. `npm run schedule && npm run build && npx wrangler deploy`
+**Open, on Cloudflare Pages.** Anyone with the link can use it. Favourites stay in each person's browser and nothing is saved on the server.
 
-**Keep the schedule fresh.** The TTC replaces its schedule every few weeks, and live matching stops working on an old one. The daily job in `.github/workflows/schedule.yml` rebuilds it, and deploys if the repository has the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. GitHub pauses scheduled jobs after 60 days without a commit. The app warns you when its schedule has expired.
+```sh
+npx wrangler pages project create your-name --production-branch main --compatibility-date 2026-12-01
+npm run schedule && npm run build && npx wrangler pages deploy dist --project-name your-name --branch main
+```
+
+**Private, on a Worker with a passcode.** Favourites are kept in your own database and follow you between devices.
+
+1. `npx wrangler d1 create transit`, then copy the `database_id` it prints into `wrangler.jsonc`.
+2. `npx wrangler d1 migrations apply transit --remote`
+3. `npm run schedule && npm run build && npx wrangler deploy`
+4. `npx wrangler secret put PASSCODE` with a long passcode, and `npx wrangler secret put SESSION_KEY` with a random value. The app stays shut until both are set. Changing the passcode logs every device out.
+
+**Keep the schedule fresh.** The TTC replaces its schedule every few weeks, and live matching stops working on an old one. The daily job in `.github/workflows/schedule.yml` rebuilds it, and updates the Pages site named in it if the repository has the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. GitHub pauses scheduled jobs after 60 days without a commit. The app warns you when its schedule has expired.
 
 ## How it works
 
 | Part | What it does |
 |---|---|
 | `scripts/build-schedule.mjs` | Turns the TTC's GTFS file into small files, one per route |
-| `worker/` | Login, saved items, and a relay that cuts the live feeds down to the routes on screen |
+| `worker/` | A relay that cuts the live feeds down to the routes on screen, plus the login and saved items of the private version |
+| `functions/` | Runs the same server code on Cloudflare Pages, without a passcode or a database |
 | `src/lib/` | Reads the live feed, matches a planned trip to a real vehicle, ranks options |
 | `src/ui/glass.ts` | Bends the map under the rim of the glass panel |
 | `src/ui/night.ts` | Recolours the Liberty map for dark mode, since Liberty is light only |
 
-The app sends your start and destination to Transitous when you search, and the map service can see the area you view. Favourites stay in your own database.
+The app sends your start and destination to Transitous when you search, and the map service can see the area you view. Favourites stay in your browser, or in your own database in the private version.
 
 ## Checks
 
