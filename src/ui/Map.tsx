@@ -4,7 +4,7 @@ import { effect, signal } from '@preact/signals';
 import { LngLatBounds, Map as GL, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { dark, go, goLive, here, inCity, locating, me as live, page, region, routes, say, stops } from '../data.ts';
+import { askedAgain, dark, go, here, inCity, locate, locating, me as live, page, region, routes, say, stops } from '../data.ts';
 import { FEED_MAX_AGE } from '../lib/live.ts';
 import type { Mode } from '../lib/regions.ts';
 import { copyMap, showGlass } from './glass.ts';
@@ -59,11 +59,12 @@ export default function MapView() {
     const spot = document.createElement('button'), following = signal(false); spot.type = 'button'; spot.className = 'spot'; spot.innerHTML = '<span></span>';
     el.current!.querySelector('.maplibregl-ctrl-group')!.append(spot);
     const centre = (p: { lat: number; lon: number }) => frame([[p.lon - 0.004, p.lat - 0.003], [p.lon + 0.004, p.lat + 0.003]]);
-    spot.onclick = async () => {
-      const p = await goLive(); if (!p) return;
-      if (!inCity(p)) { say(`You are outside the ${region.name} map.`); return; }
+    // The position may come long after the tap, when the phone asks you first. The map goes there unless you have moved on
+    let owed = false; const arrive = (p: { lat: number; lon: number }) => {
+      owed = false; if (!inCity(p)) { say(`You are outside the ${region.name} map.`); return; }
       centre(p); following.value = true;
     };
+    spot.onclick = () => { owed = true; locate(); };
     const stopSpot = effect(() => { spot.className = `spot${live.value ? ' is-live' : ''}${following.value ? ' is-following' : ''}${locating.value ? ' is-busy' : ''}`; spot.setAttribute('aria-label', live.value ? 'Centre on my live position' : 'Show my live position'); spot.title = spot.getAttribute('aria-label')!; spot.setAttribute('aria-pressed', String(following.value)); });
 
     const layers = () => {
@@ -194,11 +195,12 @@ export default function MapView() {
     });
     const stopScene = effect(() => { refit.value; draw(scene.value); });
     const stopTheme = effect(() => { const d = dark.value; if (d === shownDark) return; shownDark = d; ready = false; map.setStyle(STYLE, { transformStyle: dress(d), diff: false }); });
-    map.on('movestart', (e) => { if ((e as { originalEvent?: unknown }).originalEvent) { touched = true; following.value = false; lowerSheet(); } });
+    map.on('movestart', (e) => { if ((e as { originalEvent?: unknown }).originalEvent) { touched = true; following.value = owed = false; lowerSheet(); } });
     // Lowering the panel frees half the screen, so show the same thing larger, unless the map was moved by hand
     const stopDown = effect(() => { down.value; if (ready && framed.length && !touched) frame(framed); });
-    let shownPage = page.peek(); const stopPage = effect(() => { if (page.value !== shownPage) { shownPage = page.value; following.value = false; } });
-    const stopMe = effect(() => { const h = live.value ?? here.value; if (h && live.value && following.peek()) centre(h); if (h) meMarker.setLngLat([h.lon, h.lat]).addTo(map); else meMarker.remove(); });
+    let shownPage = page.peek(); const stopPage = effect(() => { if (page.value !== shownPage) { shownPage = page.value; following.value = owed = false; } });
+    const stopMe = effect(() => { const h = live.value ?? here.value; if (live.value && owed) arrive(live.value); else if (h && live.value && following.peek()) centre(h); if (h) meMarker.setLngLat([h.lon, h.lat]).addTo(map); else meMarker.remove(); });
+    if (askedAgain()) spot.click();
     return () => { gone = true; cancelAnimationFrame(soon); document.removeEventListener('scroll', cover, { capture: true }); stopScene(); stopTheme(); stopDown(); stopMe(); stopPage(); stopSpot(); stopAll(); map.remove(); };
   }, []);
   return <div class="map" ref={el} role="region" aria-label="Live map" />;

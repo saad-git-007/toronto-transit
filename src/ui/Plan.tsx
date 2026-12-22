@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import { activeTrip, agencies, api, byId, inCity, mine, files, go, here, live, locate, locating, meta, now, nowSec, planner, region, routes, save, saved, say, stops, unsave, used, type PlaceFav, type Saved, type TripFav } from '../data.ts';
+import { activeTrip, agencies, api, byId, inCity, mine, files, go, live, locate, locating, me, meta, now, nowSec, planner, region, routes, save, saved, say, stops, unsave, used, type PlaceFav, type Saved, type TripFav } from '../data.ts';
 import { geocode, type Place } from '../lib/planner.ts';
 import { norm, rankPlaces, searchLandmarks, searchStops } from '../lib/places.ts';
 import { signature, type Option } from '../lib/options.ts';
@@ -79,7 +79,7 @@ export function SearchForm({ autofocus }: { autofocus?: boolean }) {
   const q = query.value;
   const set = (o: Partial<typeof q>) => { const n = { ...query.value, ...o }; query.value = n; if (n.from && n.to) { go('/plan', location.hash.startsWith('#/plan')); find(); } };
   return <div class="search">
-    <div class="search-fields"><PlaceField label="From" value={q.from} allowHere onPick={(from, h) => set({ from, fromHere: !!h })} /><PlaceField label="To" value={q.to} autofocus={autofocus} onPick={(to) => { if (!query.value.from && here.value) set({ to, from: { name: 'Current location', lat: here.value.lat, lon: here.value.lon }, fromHere: true }); else set({ to }); }} /></div>
+    <div class="search-fields"><PlaceField label="From" value={q.from} allowHere onPick={(from, h) => set({ from, fromHere: !!h })} /><PlaceField label="To" value={q.to} autofocus={autofocus} onPick={(to) => { const at = me.value; if (!query.value.from && at) set({ to, from: { name: 'Current location', lat: at.lat, lon: at.lon }, fromHere: true }); else set({ to }); }} /></div>
     <button type="button" class="icon-btn swap" aria-label="Swap start and destination" disabled={!q.from && !q.to} onClick={swap}><Icon n="swap" /></button>
   </div>;
 }

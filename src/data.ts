@@ -6,6 +6,7 @@ import { FEED_MAX_AGE, isRail, noLive, type Live } from './lib/live.ts';
 import { TRANSITOUS, type Itinerary, type Place } from './lib/planner.ts';
 import { findTrip, type Meta, type RouteFile, type RouteInfo } from './lib/schedule.ts';
 import { stopIndex, type StopIndex, type StopsFile } from './lib/stops.ts';
+import { ask, type Spot } from './lib/position.ts';
 import { cityDate, cityHour, setZone } from './lib/time.ts';
 import { adopt, feedRoutes } from './lib/adopt.ts';
 import { AGENCIES, agencyOf, ownId, REGIONS, type Region } from './lib/regions.ts';
@@ -268,26 +269,48 @@ if (activeTrip.peek() && nowSec() - activeTrip.peek()!.startedAt > 4 * 3600) act
 // ---------- where you are, only when asked ----------
 export const here = signal<{ lat: number; lon: number; accuracy: number; at: number } | null>(null);
 export const locating = signal(false);
+/** Why there is no position, when only you can change that. The help card explains it (ui/WhereHelp.tsx). */
+export const noPlace = signal<'blocked' | 'silent' | null>(null);
+const found = (s: Spot) => {
+  here.value = { ...s, at: nowSec() }; me.value = { lat: s.lat, lon: s.lon }; noPlace.value = null; last = { ...s, when: Date.now() }; if (!watch) follow();
+  // Phones can be set to share only a rough position. It hardly ever changes, so the dot would seem stuck
+  if (s.accuracy > 900 && !roughSaid) { roughSaid = true; say(`Your phone shares only a rough location, within about ${Math.round(s.accuracy / 1000) || 1} km. Allow precise location to be followed.`); }
+};
+let last: Spot & { when: number } | null = null, tried = 0, roughSaid = false;
+let asking: Promise<{ lat: number; lon: number } | null> | null = null;
 /** `fresh` asks for a new position. Otherwise one from the last half minute will do. */
 export function locate(fresh = false): Promise<{ lat: number; lon: number } | null> {
   if (!('geolocation' in navigator)) { say('This browser cannot share a location.'); return Promise.resolve(null); }
-  locating.value = true;
-  return new Promise((ok) => navigator.geolocation.getCurrentPosition(
-    (p) => { here.value = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, at: nowSec() }; locating.value = false; ok(here.value); },
-    (e) => { locating.value = false; say(e.code === 1 ? 'Location is blocked for this site. Allow it in your browser settings, or type an address.' : 'Your location was not found. Type an address instead.'); ok(null); },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: fresh ? 0 : 30000 },
-  ));
+  if (asking) return asking;
+  // While you are being followed the latest position is the one. A browser asked for a newer one would wait until you move
+  if (watch && last && Date.now() - last.when < 25000) { found({ lat: last.lat, lon: last.lon, accuracy: last.accuracy }); return Promise.resolve(here.value); }
+  stop(); // and starting afresh makes it look again
+  locating.value = wanted = true; noPlace.value = null;
+  return asking = ask(navigator.geolocation, fresh, found).then((a) => {
+    locating.value = false; asking = null;
+    if (typeof a === 'object') { found(a); return here.value; }
+    if (a === 'unknown') say('Your location was not found. Type an address instead.'); else noPlace.value = a;
+    if (a !== 'blocked') follow();
+    return null;
+  });
 }
 
-/** Your position, kept up to date while the app is in view. The dot under the map's zoom buttons starts it. */
+/** Your position, kept up to date while the app is in view, from the first time you ask for it anywhere in the app. `here` is
+    where you were when you last asked: lists and searches use that one, so they do not move under your finger. */
 export const me = signal<{ lat: number; lon: number } | null>(null);
 let watch = 0, wanted = false;
+const stop = () => { if (watch) navigator.geolocation.clearWatch(watch); watch = 0; };
+// It also starts when you come back from the phone's settings, where you may just have allowed it
 const follow = () => {
-  if (watch) { navigator.geolocation.clearWatch(watch); watch = 0; }
-  if (wanted && !document.hidden) watch = navigator.geolocation.watchPosition((p) => { me.value = { lat: p.coords.latitude, lon: p.coords.longitude }; }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
+  stop(); if (!wanted || document.hidden) return;
+  watch = navigator.geolocation.watchPosition(({ coords: c }) => { last = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, when: Date.now() }; me.value = { lat: c.latitude, lon: c.longitude }; noPlace.value = null; }, (e) => { if (e.code === 1) stop(); }, { enableHighAccuracy: true, maximumAge: 5000 });
 };
-document.addEventListener('visibilitychange', follow);
-export async function goLive() { const at = await locate(); if (at) { me.value = at; if (!wanted) { wanted = true; follow(); } } return at; }
+document.addEventListener('visibilitychange', follow); addEventListener('pageshow', follow);
+// A phone may stop sending positions without saying so, for one after its screen was off. Asking again starts it again
+setInterval(() => { if (watch && !asking && !document.hidden && Date.now() - Math.max(last?.when ?? 0, tried) > 20000) { tried = Date.now(); follow(); } }, 5000);
+/** iOS and Chrome keep a "no" until the page opens again, so trying again opens it again and asks at once. */
+export const askAgain = () => { sessionStorage.setItem('ask-again', '1'); location.reload(); };
+export const askedAgain = () => { const yes = sessionStorage.getItem('ask-again') === '1'; sessionStorage.removeItem('ask-again'); return yes; };
 
 // ---------- look ----------
 export const theme = stored<'auto' | 'light' | 'dark'>('theme', 'auto');

@@ -1,6 +1,6 @@
 // Following one trip: the next step, your vehicle, and only the vehicles you could catch.
 import { useEffect, useState } from 'preact/hooks';
-import { activeTrip, files, go, here, live, locate, now, nowSec, say, unreachable } from '../data.ts';
+import { activeTrip, files, go, live, locate, me, now, nowSec, say, unreachable } from '../data.ts';
 import { ageText, arrivalsAt, freshness, headsign, isRail, OCCUPANCY, stopsAway, timesAt, rideOf, vehicleName, type LiveCall } from '../lib/live.ts';
 import { matchOf, retime, TIGHT, type Ride } from '../lib/options.ts';
 import { placeTrain, wayToStop } from '../lib/route.ts';
@@ -88,17 +88,17 @@ export function TripScreen() {
   const walkTo = leg?.walk ? a.it.legs[a.step + 1] ?? null : null, arrive = option!.rides.length || nextLeg < a.it.legs.length ? option!.arriveAt : start;
   const file = rideLeg ? files.value.get(rideLeg.routeId)! : null, v = riding ? live.value.byTrip.get(onTrip) ?? null : chosen?.vehicle ?? (waitingFor ? live.value.byId.get(waitingFor) ?? null : null);
   const alight = rideLeg ? matchOf(rideLeg, c!).call?.alight?.stopId ?? rideLeg.to.stopId : '', ut = riding ? mineNow : null, toGo = ut ? ut.stops.filter((s) => s.time >= now.value - 20) : [], endAt = toGo.findIndex((s) => s.stopId === alight);
-  const leaveIn = option!.leaveAt - now.value, walkM = leg?.walk && here.value ? metresBetween(here.value.lat, here.value.lon, leg.to.lat, leg.to.lon) : null;
+  const leaveIn = option!.leaveAt - now.value, at = me.value, walkM = leg?.walk && at ? metresBetween(at.lat, at.lon, leg.to.lat, leg.to.lon) : null;
   const tight = option!.rides.find((r) => r.tight || (riding && r === option!.rides[0] && r.wait < TIGHT));
   const again = () => {
-    const from = riding || tight ? { name: (riding ? leg! : tight!.leg).to.name, lat: (riding ? leg! : tight!.leg).to.lat, lon: (riding ? leg! : tight!.leg).to.lon } : here.value ? { name: 'Current location', lat: here.value.lat, lon: here.value.lon } : a.step === 0 ? a.from : { name: leg!.from.name, lat: leg!.from.lat, lon: leg!.from.lon };
+    const from = riding || tight ? { name: (riding ? leg! : tight!.leg).to.name, lat: (riding ? leg! : tight!.leg).to.lat, lon: (riding ? leg! : tight!.leg).to.lon } : at ? { name: 'Current location', lat: at.lat, lon: at.lon } : a.step === 0 ? a.from : { name: leg!.from.name, lat: leg!.from.lat, lon: leg!.from.lon };
     query.value = { from: riding || !tight ? from : a.step === 0 ? a.from : from, to: a.to, fromHere: false, when: riding ? 'leave' : 'now', time: riding ? start : 0 }; go('/plan'); find(true);
   };
 
-  return <>
+  return <><div class="trip-body">
     <div class="trip-now" aria-live="polite">
       {leg!.walk ? <h1>Walk to {walkTo ? leg!.to.name : a.to.name}</h1> : riding ? <h1>{endAt >= 0 ? (endAt === 0 ? 'Get off at the next stop' : `Get off in ${endAt + 1} stops`) : 'Get off at ' + leg!.to.name}</h1> : <h1>Board <RouteBadge id={leg!.routeId} branch={chosen ? headsign(chosen.call.headsign, leg!.routeId).branch : label(leg!)} big /></h1>}
-      <p class="lead">{leg!.walk ? <>{span(leg!.end - leg!.start)} walk{leg!.distance ? `, ${Math.round(leg!.distance / 10) * 10} m` : ''}{walkM !== null && walkM < 5000 ? `. You are about ${Math.round(walkM / 10) * 10} m away` : ''}{walkTo && chosen ? <>. <b>{leaveIn < 60 ? 'Leave now.' : leaveIn < 3600 ? `Leave in ${minutes(leaveIn)} min.` : `Leave at ${clock(option!.leaveAt)}.`}</b></> : '.'}</> : riding ? <>{leg!.to.name}{endAt >= 0 && <>, {until(toGo[endAt].time)} <Mark c={{ live: true, state: 'running', route: leg!.routeId }} /></>}</> : <>{leg!.from.name}</>}</p>
+      <p class="lead">{leg!.walk ? <>{span(leg!.end - leg!.start)} walk{leg!.distance ? `, ${Math.round(leg!.distance / 10) * 10} m` : ''}{walkM !== null && walkM < 5000 && <span aria-live="off">. You are about {Math.round(walkM / 10) * 10} m away</span>}{walkTo && chosen ? <>. <b>{leaveIn < 60 ? 'Leave now.' : leaveIn < 3600 ? `Leave in ${minutes(leaveIn)} min.` : `Leave at ${clock(option!.leaveAt)}.`}</b></> : '.'}</> : riding ? <>{leg!.to.name}{endAt >= 0 && <>, {until(toGo[endAt].time)} <Mark c={{ live: true, state: 'running', route: leg!.routeId }} /></>}</> : <>{leg!.from.name}</>}</p>
       <p class="trip-arrive">Arrive {clock(arrive)}</p>
     </div>
 
@@ -118,7 +118,7 @@ export function TripScreen() {
     {option!.alerts.slice(0, 3).map((x) => <AlertLine key={x.id} a={x} />)}
 
     <ol class="steps" aria-label="All steps">{a.it.legs.map((l, i) => { const r = option!.rides.find((x) => x.leg === l); return <li class={i < a.step ? 'is-done' : i === a.step ? 'is-now' : ''} aria-current={i === a.step ? 'step' : undefined}><span class="steps-i">{i < a.step ? <Icon n="check" size={16} /> : <Icon n={l.walk ? 'walk' : modeOf(l.routeId)} size={17} />}</span><span class="steps-t">{l.walk ? <>Walk to {i === a.it.legs.length - 1 ? a.to.name : l.to.name}<small>{span(l.end - l.start)}</small></> : <><b>{label(l)}</b> to {l.to.name}<small>{r ? `${clock(r.board)} from ${l.from.name}${r.chosen?.live ? ', live' : ', scheduled'}` : l.from.name}</small></>}</span></li>; })}</ol>
-
+    </div>
     <div class="actionbar"><div class="actionbar-in">
       {leg!.walk ? <button type="button" class="btn btn-primary" onClick={() => step(1)}>{walkTo ? "I'm at the stop" : "I've arrived"}</button> : riding ? <button type="button" class="btn btn-primary" onClick={() => step(1)}>I got off</button> : <button type="button" class="btn btn-primary" disabled={!chosen && ride?.match.level !== 'none'} onClick={() => { navigator.vibrate?.(8); set({ aboard: chosen && (chosen.live || !isRail(leg!.routeId)) ? chosen.call.tripId : 'timetable', aboardVehicle: chosen?.live ? chosen.vehicleId : '' }); }}>I'm on board</button>}
       <button type="button" class="icon-btn" aria-label="Show my location" onClick={async () => { if (await locate()) refit.value++; }}><Icon n="here" /></button>

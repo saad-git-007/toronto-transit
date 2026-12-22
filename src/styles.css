@@ -255,6 +255,22 @@ input::placeholder { color: var(--muted); opacity: 1; font-weight: 500; }
 html[data-theme='dark'] .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
 .toasts { position: fixed; z-index: 40; left: 16px; right: 16px; bottom: calc(26px + var(--safe-b)); display: grid; justify-items: center; pointer-events: none; } .on-trip ~ .toasts { bottom: calc(100px + var(--safe-b)); } .toast { padding: 12px 18px; border-radius: 18px; background: var(--glass-solid); font-weight: 650; box-shadow: inset 0 0 0 1px var(--card-line), inset 0 1px 0 var(--rim), 0 14px 34px rgba(0,0,0,.4); }
 
+.where { position: fixed; z-index: 41; left: 12px; right: 12px; bottom: calc(12px + var(--safe-b)); max-width: 440px; max-height: calc(100dvh - var(--dock-h) - 36px - var(--safe-t) - var(--safe-b)); margin: 0 auto; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; border-radius: 26px; background: var(--glass-solid); box-shadow: inset 0 0 0 1px var(--card-line), inset 0 1px 0 var(--rim), 0 14px 34px rgba(0,0,0,.4); }
+.where-top { display: flex; align-items: center; gap: 10px; } .where-top > svg { flex: none; color: var(--accent); } .where-top h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.0625rem; line-height: 1.25; text-wrap: balance; }
+.where ol { display: grid; gap: 8px; margin: 12px 0; padding-left: 1.4em; list-style: decimal; } .where li::marker { font-weight: 750; color: var(--accent); } .where p { margin-top: 8px; } .where-also { color: var(--muted); font-size: 0.875rem; } .where .btn { margin-top: 14px; }
+
+/* iPhones do not scroll a box that ignores touches (.shell, so that the map above the panel gets them), even when the
+   finger is on content inside it that takes them (WebKit bug 183870). They do when that content can itself scroll, so
+   here it is one pixel too wide. Only iOS knows -webkit-touch-callout. The handle has its own dragging. */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 1020px) {
+    .shell:not(.on-trip) .sheet-in { flex: 1 0 auto; } .on-trip .sheet-in { padding-top: 0; } .trip-body { margin: 0 calc(var(--gutter) * -1); padding: 8px var(--gutter) 0; }
+    .shell:not(.on-trip) .sheet-in, .trip-body, .actionbar { overflow: scroll hidden; overscroll-behavior-x: none; scrollbar-width: none; }
+    :is(.shell:not(.on-trip) .sheet-in, .trip-body, .actionbar)::-webkit-scrollbar { display: none; }
+    :is(.shell:not(.on-trip) .sheet-in, .trip-body, .actionbar)::after { content: ''; display: block; position: relative; left: 100%; width: calc(var(--gutter) + 1px); height: 1px; margin-top: -1px; }
+  }
+}
+
 /* ---------- wide screens ---------- */
 @media (min-width: 1021px) {
   .agencies { flex-wrap: wrap; overflow: visible; }
@@ -263,10 +279,10 @@ html[data-theme='dark'] .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filt
   .grab, .is-down .grab, .on-trip.is-down .grab { top: 0; height: 28px; margin: 0; padding-top: 11px; cursor: pointer; } .grab b { display: none; } .grab::after { inset: 0 1px -10px; }
   .shell.is-down { bottom: auto; overflow: hidden; } .is-down .sheet { min-height: 0; } .is-down .pane { position: absolute; inset: 0; height: auto; margin: 0; } .is-down .sheet-in { padding-bottom: 14px; } .is-down .topnav { margin: 0; } .is-down .screen > :not(.actionbar), .is-down .sheet-in > :is(.backlink, .feednote, .mapcredit) { display: none; }
   .topnav { position: relative; display: flex; padding: 4px; margin-bottom: 14px; border-radius: 18px; background: var(--well); } .topnav a { position: relative; flex: 1 1 0; display: grid; place-items: center; height: 44px; border-radius: 14px; color: var(--muted); transition: color .2s ease; } .topnav a[aria-current] { color: var(--on-face); } .topnav .pill { top: 4px; left: 4px; width: calc((100% - 8px) / 8); height: 44px; border-radius: 14px; background: var(--face); }
-  .toasts { left: 480px; bottom: 28px; } .pickbar { left: 480px; right: 24px; }
+  .toasts { left: 480px; bottom: 28px; } .where { left: 480px; right: auto; bottom: 28px; margin: 0; width: 400px; } .pickbar { left: 480px; right: 24px; }
 }
 /* A phone on its side: the sheet takes the left half and the map keeps the right */
-@media (max-width: 1020px) and (max-height: 520px) and (orientation: landscape) { :root { --dock-h: 58px; } .dock { --row: 46px; } .dock-item { height: 48px; } .shell { right: 46%; --rest: 0px; } .sheet { margin-left: env(safe-area-inset-left, 0px); } .dock, .toasts { right: 46%; } .dock-shell, .dock::before { width: min(348px, calc(54vw - 24px)); } .map .maplibregl-ctrl-top-right { top: 6px; } }
+@media (max-width: 1020px) and (max-height: 520px) and (orientation: landscape) { :root { --dock-h: 58px; } .dock { --row: 46px; } .dock-item { height: 48px; } .shell { right: 46%; --rest: 0px; } .sheet { margin-left: env(safe-area-inset-left, 0px); } .dock, .toasts, .where { right: 46%; } .dock-shell, .dock::before { width: min(348px, calc(54vw - 24px)); } .map .maplibregl-ctrl-top-right { top: 6px; } }
 /* Fingers pinch to zoom, so phones get only the compass and the live-position dot */
 @media (max-width: 1020px) { .map .maplibregl-ctrl-group :is(.maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out) { display: none; } .map .maplibregl-ctrl-group .maplibregl-ctrl-compass { border-top: 0; } }
 @media (max-width: 1020px) and (max-height: 700px) and (orientation: portrait) { .at-mid { --rest: 100px; } }
@@ -283,7 +299,7 @@ html[data-theme='dark'] .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filt
   .dock-shell { transition: clip-path .22s var(--ease-in-out); } .is-open .dock-shell { transition: clip-path .46s var(--ease-out); } .is-open .dock-row { animation: rise .34s var(--ease-out) backwards; animation-delay: calc(var(--i) * 30ms); }
   .screen > * { animation: rise .42s var(--ease-out) backwards; } .stagger > * { animation: rise .42s var(--ease-out) backwards; } .stagger > :nth-child(2) { animation-delay: 45ms; } .stagger > :nth-child(3) { animation-delay: 90ms; } .stagger > :nth-child(n+4) { animation-delay: 135ms; }
   .grab::after { transition: opacity .18s ease; } .screen > *, .sheet-in > :is(.backlink, .feednote, .mapcredit) { transition: opacity .22s ease, visibility .22s; } .grab b { transition: opacity .22s ease; }
-  .map .maplibregl-ctrl-group { transition: opacity .2s ease, visibility .2s; } .toast { animation: rise .34s var(--ease-out) backwards; } .pf-list { animation: unfold .2s var(--ease-out) backwards; } .veh-due::after { animation: ping 1.9s var(--ease-out) infinite; } .veh-due .veh-body :is(svg, img) { animation: beat 1.9s ease-in-out infinite; } .veh { transition: opacity .3s ease; }
+  .map .maplibregl-ctrl-group { transition: opacity .2s ease, visibility .2s; } :is(.toast, .where) { animation: rise .34s var(--ease-out) backwards; } .pf-list { animation: unfold .2s var(--ease-out) backwards; } .veh-due::after { animation: ping 1.9s var(--ease-out) infinite; } .veh-due .veh-body :is(svg, img) { animation: beat 1.9s ease-in-out infinite; } .veh { transition: opacity .3s ease; }
   @supports (interpolate-size: allow-keywords) { details.grow { interpolate-size: allow-keywords; } details.grow::details-content { block-size: 0; overflow: clip; transition: block-size .36s var(--ease-out), content-visibility .36s allow-discrete; } details.grow[open]::details-content { block-size: auto; } }
 }
 @keyframes seek { 50% { opacity: .35; } }

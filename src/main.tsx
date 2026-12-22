@@ -2,6 +2,7 @@ import { render, type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import '@fontsource-variable/manrope';
 import './styles.css';
+import { WhereHelp } from './ui/WhereHelp.tsx';
 import { back, checkSession, cityChosen, dark, expired, feedState, loadSchedule, page, region, scheduleError, session, toast } from './data.ts';
 import { effect } from '@preact/signals';
 import { AGENCIES } from './lib/regions.ts';
@@ -66,6 +67,7 @@ function App() {
         <div class="sheet-in"><TopNav />{name && !['near', 'routes', 'alerts', 'trip'].includes(name) && <button type="button" class="backlink" onClick={back}><Icon n="back" size={20} />Back</button>}<FeedNote /><div class="screen" key={k}><Screen /></div>{name !== 'trip' && <MapCredit />}</div>
       </main>
     </div>
+    <WhereHelp />
     <div class="toasts" role="status">{toast.value && <p class="toast" key={toast.value.id}>{toast.value.text}</p>}</div>
   </>;
 }
