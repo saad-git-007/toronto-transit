@@ -8,18 +8,22 @@ concurrency: { group: schedule }
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
-      # The TTC sometimes publishes the next schedule early. The builder then keeps this copy of the current one.
-      - uses: actions/cache@v6
-        with: { path: public/data, key: 'schedule-${{ github.run_id }}', restore-keys: schedule- }
+      # Agencies replace a schedule before the next one starts, so every file downloaded so far comes along from run to run
+      - uses: actions/cache/restore@v6
+        with: { path: "public/data\n.schedule-cache", key: 'schedules-${{ github.run_id }}', restore-keys: schedules- }
       - run: npm ci
       - run: npm run schedule
-      - name: Check that a schedule exists
-        run: test -s public/data/meta.json
+      - name: Check that the schedules exist
+        run: for r in gta calgary; do for f in meta routes stops net; do test -s public/data/$r/$f.json; done; done
+      # Saved even when a later step fails: a replaced file cannot be downloaded again
+      - uses: actions/cache/save@v6
+        if: always()
+        with: { path: "public/data\n.schedule-cache", key: 'schedules-${{ github.run_id }}-${{ github.run_attempt }}' }
       - run: npm test
       - run: npm run build
       # Only this step can see the Cloudflare token. Installing packages, tests and the build run without it.

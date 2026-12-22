@@ -31,7 +31,7 @@ void main() {
   gl_FragColor = vec4(min(c, 1.) * alpha, alpha);
 }`;
 
-export interface Mark { x: number; y: number; w: number; h: number; color: string; alpha: number }
+export interface Mark { x: number; y: number; w: number; h: number; color: string }
 /** The dock is a thin pill, so its bevel is narrower and bends less than the sheet's. */
 const SHAPES = { sheet: { rim: 34, power: 78 }, dock: { rim: 20, power: 46 } };
 interface Pane { el: HTMLCanvasElement; kind: keyof typeof SHAPES; stale: boolean }
@@ -78,7 +78,7 @@ export function copyMap(map: HTMLCanvasElement, marks: Mark[]) {
   copy ??= document.createElement('canvas');
   const w = Math.round(innerWidth * DETAIL), h = Math.round(innerHeight * DETAIL); if (copy.width !== w || copy.height !== h) { copy.width = w; copy.height = h; }
   const c = copy.getContext('2d')!; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.drawImage(map, 0, 0, w, h); c.scale(DETAIL, DETAIL);
-  for (const m of marks) { c.globalAlpha = m.alpha; c.fillStyle = m.color; c.beginPath(); c.roundRect(m.x - m.w / 2, m.y - m.h / 2, m.w, m.h, 11); c.fill(); }
+  for (const m of marks) { c.fillStyle = m.color; c.beginPath(); c.roundRect(m.x - m.w / 2, m.y - m.h / 2, m.w, m.h, 11); c.fill(); }
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, copy);
   filled = true;
   for (const p of panes) p.stale = true;

@@ -1,4 +1,4 @@
-// Finds the TTC trip a planned leg refers to. The planner's trip ids are not the TTC's, so the match is made on
+// Finds the scheduled trip a planned leg refers to. A planner's trip ids are not the agency's, so the match is made on
 // route, boarding stop, destination stop (which fixes the direction) and the closest scheduled time.
 import { callsAt, type Call, type Meta, type RouteFile } from './schedule.ts';
 import type { Leg } from './planner.ts';

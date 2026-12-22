@@ -1,11 +1,15 @@
 // App state: schedule files, live feeds, saved items, and the page you are on.
-import { computed, effect, signal } from '@preact/signals';
+import { batch, computed, effect, signal } from '@preact/signals';
 import { decodeFeed, type Alert, type TripUpdate, type Vehicle } from './lib/gtfsrt.ts';
+import { readAlert } from './lib/alerts.ts';
 import { FEED_MAX_AGE, isRail, noLive, type Live } from './lib/live.ts';
 import { TRANSITOUS, type Itinerary, type Place } from './lib/planner.ts';
-import type { Meta, RouteFile, RouteInfo } from './lib/schedule.ts';
+import { findTrip, type Meta, type RouteFile, type RouteInfo } from './lib/schedule.ts';
 import { stopIndex, type StopIndex, type StopsFile } from './lib/stops.ts';
-import { torontoDate, torontoHour } from './lib/time.ts';
+import { cityDate, cityHour, setZone } from './lib/time.ts';
+import { adopt, feedRoutes } from './lib/adopt.ts';
+import { AGENCIES, agencyOf, ownId, REGIONS, type Region } from './lib/regions.ts';
+import { headingOnLine } from './lib/route.ts';
 
 export const nowSec = () => Math.floor(Date.now() / 1000);
 export const now = signal(nowSec());
@@ -25,6 +29,26 @@ export function stored<T>(key: string, fallback: T) {
   effect(() => { try { if (s.value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(s.value)); } catch { /* full or blocked */ } });
   return s;
 }
+
+// ---------- city ----------
+/** A shared link to a stop or route says which city it is in. */
+const linked = ['stop', 'route'].includes(page.peek().parts[0]) && REGIONS.find((r) => r.agencies.includes(agencyOf(page.peek().parts[1] ?? '')));
+const chosen = stored('city', linked ? linked.id : '');
+if (linked && linked.id !== chosen.peek()) chosen.value = linked.id;
+/** One city is loaded at a time, so everything below can treat it as fixed. */
+export const region: Region = REGIONS.find((r) => r.id === chosen.peek()) ?? REGIONS[0];
+setZone(region.tz);
+/** False until the first visit's choice. */
+export const cityChosen = signal(REGIONS.some((r) => r.id === chosen.peek()));
+export function chooseCity(id: Region['id']) {
+  chosen.value = id;
+  if (id === region.id) { cityChosen.value = true; if (!meta.value) loadSchedule(); return; }
+  // Another city means other schedules, time zone and map, so the app starts again
+  history.replaceState(null, '', '#/'); location.reload();
+}
+// A link opened later, to a stop or route of the other city, brings its city with it
+effect(() => { const { parts } = page.value, r = ['stop', 'route'].includes(parts[0]) && parts[1] && REGIONS.find((x) => x.agencies.includes(agencyOf(parts[1]))); if (r && r.id !== region.id) { chosen.value = r.id; location.reload(); } });
+export const inCity = (p: { lat: number; lon: number }) => p.lon >= region.box[0] && p.lon <= region.box[2] && p.lat >= region.box[1] && p.lat <= region.box[3];
 
 // ---------- messages ----------
 export const toast = signal<{ text: string; id: number } | null>(null);
@@ -64,20 +88,51 @@ export const routes = signal<Map<string, RouteInfo>>(new Map());
 export const stops = signal<StopIndex | null>(null);
 export const files = signal<Map<string, RouteFile>>(new Map());
 export const scheduleError = signal('');
-/** The TTC replaces its schedule every few weeks. Past its last day, trip ids stop matching the live feed. */
-export const expired = computed(() => !!meta.value && torontoDate(now.value) > meta.value.feed.end);
-const getJson = async (f: string) => { const r = await fetch('/data/' + f); if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) throw new Error(`${f}: ${r.status}`); return r.json(); };
-export async function loadSchedule() {
+/** The agencies on show. One without a schedule in force is left out until it has one. */
+export const agencies = computed(() => region.agencies.filter((a) => !meta.value || meta.value.feeds[a]));
+/** Agencies whose schedule has run out. Past its last day, trip ids stop matching the live feed. */
+export const expired = computed(() => { const m = meta.value, today = cityDate(now.value); return m ? agencies.value.filter((a) => today > m.feeds[a].end) : []; });
+const getJson = async (f: string, cache: RequestCache = 'default') => { const r = await fetch(`/data/${region.id}/${f}`, { cache }); if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) throw new Error(`${f}: ${r.status}`); return r.json(); };
+let loadedAt = 0;
+export async function loadSchedule(cache: RequestCache = 'default') {
   try {
-    const [m, r, s] = await Promise.all([getJson('meta.json'), getJson('routes.json'), getJson('stops.json')]);
-    meta.value = m; routes.value = new Map((r as RouteInfo[]).map((x) => [x.id, x])); stops.value = stopIndex(s as StopsFile); scheduleError.value = '';
-  } catch { scheduleError.value = 'The TTC schedule did not load. Check your connection.'; }
+    const [m, r, s] = await Promise.all([getJson('meta.json', cache), getJson('routes.json', cache), getJson('stops.json', cache)]);
+    if (m.v !== s.v) { if (cache === 'default') return loadSchedule('reload'); throw new Error('Files of two schedules'); }
+    batch(() => {
+      // Route files of another schedule would give wrong times with this calendar
+      const old = [...files.value].filter(([, f]) => f.v !== m.v).map(([id]) => id);
+      if (old.length) files.value = new Map([...files.value].filter(([, f]) => f.v === m.v));
+      meta.value = m; routes.value = new Map((r as RouteInfo[]).map((x) => [x.id, x])); stops.value = stopIndex(s as StopsFile); scheduleError.value = ''; loadedAt = nowSec();
+      needRoutes(old);
+    });
+    // A page can be waiting for an agency whose routes had to be known first
+    if (wants.size) schedulePoll(40);
+  } catch { if (!meta.value) scheduleError.value = 'The schedule did not load. Check your connection.'; }
+}
+/** An app left open for days still holds an old schedule. Asked for again when someone comes back to it. */
+async function renew() {
+  if (!meta.value || nowSec() - loadedAt < 3 * 3600) return;
+  try { const m = await getJson('meta.json', 'no-cache'); if (m.v === meta.value.v) loadedAt = nowSec(); else await loadSchedule('reload'); } catch { /* offline: the old one still works */ }
+}
+/** Routes whose file did not come, as happens without a connection. Screens show what they have instead of loading for ever. */
+export const unreachable = signal<ReadonlySet<string>>(new Set());
+addEventListener('online', () => { if (unreachable.value.size) needRoutes([...unreachable.value]); });
+/** One route's file, from the same schedule as the calendar. */
+async function routeFile(id: string): Promise<RouteFile> {
+  const path = `route/${encodeURIComponent(id)}.json`; let f = await getJson(path);
+  if (meta.value && f.v !== meta.value.v) f = await getJson(path, 'reload');
+  if (meta.value && f.v !== meta.value.v) { await loadSchedule('reload'); if (f.v !== meta.value.v) throw new Error('Route file of another schedule'); }
+  return f;
 }
 const pending = new Map<string, Promise<void>>();
 export function needRoutes(ids: string[]): Promise<unknown> {
   return Promise.all(ids.filter((id) => id && !files.value.has(id)).map((id) => {
     let p = pending.get(id);
-    if (!p) { p = getJson(`route/${encodeURIComponent(id)}.json`).then((f) => { files.value = new Map(files.value).set(id, f); }).catch(() => {}).finally(() => pending.delete(id)); pending.set(id, p); }
+    if (!p) { p = routeFile(id).then((f) => {
+      batch(() => { files.value = new Map(files.value).set(id, f); if (unreachable.value.has(id)) unreachable.value = new Set([...unreachable.value].filter((x) => x !== id)); });
+      // These agencies' vehicles say only which trip they are on, so nothing could be placed until this file came
+      if (['cal', 'milton'].includes(agencyOf(id)) && [...wants.values()].some((w) => w.routes.includes(id))) schedulePoll(60);
+    }).catch(() => { if (!unreachable.value.has(id)) unreachable.value = new Set([...unreachable.value, id]); }).finally(() => pending.delete(id)); pending.set(id, p); }
     return p;
   }));
 }
@@ -85,58 +140,81 @@ export function needRoutes(ids: string[]): Promise<unknown> {
 // ---------- live feeds ----------
 export const live = signal<Live>(noLive());
 export const alerts = signal<Alert[]>([]);
-export const feedState = signal<{ failing: boolean; backup: boolean }>({ failing: false, backup: false });
-interface Want { routes: string[]; vehicles: string[] }
+/** `quiet`: agencies on screen whose live feed is failing or old. `backup`: the TTC's positions come from its older feed. */
+export const feedState = signal<{ quiet: string[]; backup: boolean }>({ quiet: [], backup: false });
+interface Want { routes: string[]; vehicles: string[]; /** Alerts of every agency, for the lists that show them all */ everyAlert?: boolean }
 const wants = new Map<symbol, Want>();
-let timer = 0, alertsAt = 0, busy = false, again = false, misses = 0;
+let timer = 0, busy = false, again = false, retried = 0;
+const alertsAt: Record<string, number> = {}, alertsBy = new Map<string, Alert[]>(), misses: Record<string, number> = {};
 const PERIOD = 15000;
 
 export function want(w: Want): () => void {
   const k = Symbol(); wants.set(k, w);
-  const have = live.value, fresh = w.routes.every((r) => covered.has(r)) && nowSec() - have.tripsAt < 20;
+  const at = live.value.at, fresh = !w.everyAlert && w.routes.every((r) => covered.has(r) && nowSec() - (at[agencyOf(r) + '/trips'] ?? 0) < 20);
   if (!fresh) schedulePoll(30);
   return () => { wants.delete(k); };
 }
 const covered = new Set<string>();
 function schedulePoll(ms: number) { clearTimeout(timer); timer = window.setTimeout(poll, ms); }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { now.value = nowSec(); schedulePoll(0); } else clearTimeout(timer); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { now.value = nowSec(); schedulePoll(0); renew(); } else clearTimeout(timer); });
 
-const pull = async (path: string) => { const r = await api('feed/' + path); if (!r.ok) throw new Error(String(r.status)); return decodeFeed(new Uint8Array(await r.arrayBuffer())); };
+/** An agency's own route id or short name, as its live feed writes it → our id. */
+const ownRoutes = computed(() => { const m = new Map<string, string>(); for (const r of routes.value.values()) { const a = agencyOf(r.id); for (const x of [r.short, ...r.raw, ...(a === 'cal' ? r.raw.map((y) => y.split('-')[0]) : [])]) if (!m.has(`${a}|${x}`)) m.set(`${a}|${x}`, r.id); } return m; });
+/** Which route a trip belongs to, for feeds that name only the trip. Knows the trips of the schedules on screen. */
+const tripRoute = (id: string) => { for (const f of files.value.values()) if (findTrip(f, id)) return f.id; return undefined; };
+async function pull(agency: string, kind: string, query = '') {
+  const r = await api(`feed/${agency}/${kind}${query}`); if (!r.ok) throw new Error(String(r.status));
+  return adopt(agency, decodeFeed(new Uint8Array(await r.arrayBuffer())), { route: (own) => ownRoutes.value.get(`${agency}|${own}`), tripRoute });
+}
+
+const kept = <T extends { routeId: string }>(from: Iterable<T>, a: string, rail?: boolean) => [...from].filter((x) => agencyOf('id' in x ? (x as unknown as Vehicle).id : (x as unknown as TripUpdate).tripId) === a && (rail === undefined || isRail(x.routeId) === rail));
 
 async function poll() {
-  if (document.hidden || session.value !== 'in') return;
+  if (document.hidden || session.value !== 'in' || !cityChosen.value) return;
   if (busy) { again = true; return; }
   busy = true; again = false;
-  const ids = new Set([...wants.values()].flatMap((w) => w.routes)), surface = [...ids].filter((r) => !isRail(r)).sort(), rail = [...ids].some(isRail);
-  const extra = [...new Set([...wants.values()].flatMap((w) => w.vehicles))].filter(Boolean);
-  let next = PERIOD, failed = false;
-  const jobs: Promise<void>[] = [];
-  let sv: Vehicle[] | null = null, st: TripUpdate[] | null = null, rt: TripUpdate[] | null = null, tripsAt = live.value.tripsAt, vehiclesAt = live.value.vehiclesAt, subwayAt = live.value.subwayAt;
-  const q = `routes=${surface.join(',')}`;
-  if (surface.length) {
-    jobs.push(pull(`vehicles?${q}${extra.length ? `&vehicles=${extra.join(',')}` : ''}`).then((f) => { sv = f.vehicles; vehiclesAt = f.timestamp; }).catch(() => { failed = true; }));
-    jobs.push(pull(`trips?${q}`).then((f) => { st = f.trips; tripsAt = f.timestamp; }).catch(() => { failed = true; }));
-  }
-  // About one subway answer in three is empty. Keep the last one, which ages out by itself, and ask again soon.
-  if (rail) jobs.push(pull('subway').then((f) => { if (f.trips.length) { rt = f.trips; subwayAt = f.timestamp; } else next = 4000; }).catch(() => { failed = true; }));
-  // Not waited for: alerts must never hold up the times
-  if (nowSec() - alertsAt > 90) { const was = alertsAt; alertsAt = nowSec(); pull('alerts').then((f) => { alerts.value = f.alerts; }).catch(() => { alertsAt = was; }); }
-  await Promise.all(jobs);
-  misses = failed ? misses + 1 : 0;
-  let backup = false;
-  if (surface.length && (misses >= 2 || (vehiclesAt && nowSec() - vehiclesAt > FEED_MAX_AGE))) {
-    const b = await Promise.all(surface.slice(0, 4).map(backupVehicles));
-    if (b.some((x) => x.length)) { sv = b.flat(); vehiclesAt = nowSec(); backup = true; }
-  }
-  const old = live.value, vs = sv ?? [...old.byId.values()], ts = [...(st ?? [...old.trips.values()].filter((t) => !isRail(t.routeId))), ...(rt ?? [...old.trips.values()].filter((t) => isRail(t.routeId)))];
-  if (st) { covered.clear(); surface.forEach((r) => covered.add(r)); }
-  live.value = { trips: new Map(ts.map((t) => [t.tripId, t])), byTrip: new Map(vs.filter((v) => v.tripId).map((v) => [v.tripId, v])), byId: new Map(vs.map((v) => [v.id, v])), tripsAt, vehiclesAt, subwayAt };
-  feedState.value = { failing: misses >= 2, backup };
+  const all = [...wants.values()], ids = [...new Set(all.flatMap((w) => w.routes))], extra = [...new Set(all.flatMap((w) => w.vehicles))].filter(Boolean), old = live.value;
+  // Before the route list is here, only the TTC's ids can be asked for: they are the same in its feed
+  const asking = region.agencies.filter((a) => AGENCIES[a].live.trips && ids.some((r) => agencyOf(r) === a && (a === 'ttc' || routes.value.has(r))));
+  let next = PERIOD, backup = false;
+  // A route whose file did not come is tried again for as long as it is on screen
+  const late = ids.filter((r) => unreachable.value.has(r)); if (late.length && navigator.onLine && Date.now() - retried > PERIOD - 1000) { retried = Date.now(); needRoutes(late); }
+  const at = { ...old.at }, parts = new Map(asking.map((a) => [a, { vehicles: kept(old.byId.values(), a), trips: kept(old.trips.values(), a) }])), quiet: string[] = [];
+  const publish = () => { const vs = [...parts.values()].flatMap((p) => p.vehicles), ts = [...parts.values()].flatMap((p) => p.trips); live.value = { trips: new Map(ts.map((t) => [t.tripId, t])), byTrip: new Map(vs.filter((v) => v.tripId).map((v) => [v.tripId, v])), byId: new Map(vs.map((v) => [v.id, v])), at: { ...at } }; now.value = nowSec(); };
+  await Promise.all(asking.map(async (a) => {
+    const mine = ids.filter((r) => agencyOf(r) === a), surface = a === 'ttc' ? mine.filter((r) => !isRail(r)).sort() : mine.sort(), moving = extra.filter((v) => agencyOf(v) === a).map(ownId);
+    let sv = kept(old.byId.values(), a), st = kept(old.trips.values(), a, a === 'ttc' ? false : undefined), rt = a === 'ttc' ? kept(old.trips.values(), a, true) : [], failed = false;
+    const jobs: Promise<void>[] = [], fail = () => { failed = true; };
+    if (surface.length) {
+      const own = a === 'ttc' && !routes.value.size ? surface : feedRoutes(a, surface.map((r) => routes.value.get(r)).filter((r) => !!r)), list = (k: string, l: string[]) => (l.length ? `${k}=${l.map(encodeURIComponent).join(',')}` : ''), q = '?' + [list('routes', own), list('vehicles', moving)].filter(Boolean).join('&');
+      jobs.push(pull(a, 'vehicles', q).then((f) => { sv = f.vehicles; at[a + '/vehicles'] = f.timestamp; }).catch(fail), pull(a, 'trips', '?' + list('routes', own)).then((f) => { st = f.trips; at[a + '/trips'] = f.timestamp; }).catch(fail));
+    }
+    // About one subway answer in three is empty. Keep the last one, which ages out by itself, and ask again soon.
+    if (a === 'ttc' && mine.some(isRail)) jobs.push(pull(a, 'subway').then((f) => { if (f.trips.length) { rt = f.trips; at['ttc/subway'] = f.timestamp; } else next = 4000; }).catch(fail));
+    await Promise.all(jobs);
+    misses[a] = failed ? (misses[a] ?? 0) + 1 : 0;
+    const stale = surface.length > 0 && (misses[a] >= 2 || (!!at[a + '/vehicles'] && nowSec() - at[a + '/vehicles'] > FEED_MAX_AGE));
+    if (stale) quiet.push(a);
+    if (stale && a === 'ttc') { const b = await Promise.all(surface.slice(0, 4).map(backupVehicles)); if (b.some((x) => x.length)) { sv = b.flat(); at['ttc/vehicles'] = nowSec(); backup = true; } }
+    if (!failed) mine.forEach((r) => covered.add(r));
+    // York Region, Durham and Calgary do not say which way a vehicle faces. Its line does
+    for (const v of sv) if (v.bearing === null) { const f = files.value.get(v.routeId); if (f) v.bearing = headingOnLine(f, v.tripId, v, st.find((t) => t.tripId === v.tripId)?.stops.find((s) => s.time >= nowSec() - 20)?.seq); }
+    // Shown as each agency answers, so a slow one does not hold up the others
+    parts.set(a, { vehicles: sv, trips: [...st, ...rt] }); publish();
+  }));
+  for (const r of [...covered]) if (!ids.includes(r)) covered.delete(r);
+  feedState.value = { quiet, backup };
   now.value = nowSec();
   busy = false;
+  // Not waited for: alerts must never hold up the times
+  const every = all.some((w) => w.everyAlert);
+  for (const a of agencies.value) if (AGENCIES[a].live.alerts && (every || a === region.agencies[0] || asking.includes(a)) && nowSec() - (alertsAt[a] ?? 0) > 90) {
+    const was = alertsAt[a] ?? 0; alertsAt[a] = nowSec();
+    pull(a, 'alerts').then((f) => { alertsBy.set(a, f.alerts.map(readAlert)); alerts.value = region.agencies.flatMap((x) => alertsBy.get(x) ?? []); }).catch(() => { alertsAt[a] = was; });
+  }
   schedulePoll(again ? 50 : next);
 }
-effect(() => { if (session.value === 'in') schedulePoll(0); });
+effect(() => { if (session.value === 'in' && cityChosen.value) schedulePoll(0); });
 
 /** UmoIQ, the older TTC feed: positions and a direction, but no trip, so it can fill a route map and nothing more. */
 async function backupVehicles(route: string): Promise<Vehicle[]> {
@@ -153,6 +231,8 @@ export interface StopFav { stop: string; name: string; uses?: number[] }
 export interface PlaceFav extends Place { icon?: 'home' | 'work' | 'pin' }
 export type Saved = { id: string; updated?: number } & ({ kind: 'trip'; data: TripFav } | { kind: 'route'; data: RouteFav } | { kind: 'stop'; data: StopFav } | { kind: 'place'; data: PlaceFav });
 export const saved = stored<Saved[]>('saved', []);
+/** Saved items of the city on screen. The others wait for their own city. */
+export const mine = computed(() => saved.value.filter((s) => (s.kind === 'route' ? region.agencies.includes(agencyOf(s.data.route)) : s.kind === 'stop' ? region.agencies.includes(agencyOf(s.data.stop)) : inCity(s.kind === 'trip' ? s.data.to : s.data))));
 export const byId = computed(() => new Map(saved.value.map((s) => [s.id, s])));
 export async function loadSaved() { if (open.value) return; try { const r = await api('saved'); if (r.ok) saved.value = (await r.json()).items; } catch { /* the copy on this device still shows */ } }
 export async function save(item: Saved, quiet = false) {
@@ -170,7 +250,7 @@ export async function unsave(id: string) {
 /** Remembers the hour a favourite was used, so the cards can follow the time of day. */
 export function used(id: string) {
   const s = byId.value.get(id); if (!s || s.kind === 'place') return;
-  const uses = [...(s.data.uses ?? Array(24).fill(0))]; uses[torontoHour(nowSec())]++;
+  const uses = [...(s.data.uses ?? Array(24).fill(0))]; uses[cityHour(nowSec())]++;
   save({ ...s, data: { ...s.data, uses } } as Saved, true);
 }
 export function byHour(list: Saved[], hour: number): Saved[] {
@@ -181,8 +261,8 @@ const key = (p: Place) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`.replace(/,/g
 export const tripId = (from: Place, to: Place, here?: boolean) => `trip:${here ? 'here' : key(from)}:${key(to)}`;
 
 // ---------- the trip being followed ----------
-export interface ActiveTrip { it: Itinerary; from: Place; to: Place; step: number; aboard: string | null; startedAt: number; planned?: number }
-export const activeTrip = stored<ActiveTrip | null>('active-trip', null);
+export interface ActiveTrip { it: Itinerary; from: Place; to: Place; step: number; aboard: string | null; aboardVehicle?: string; startedAt: number; planned?: number }
+export const activeTrip = stored<ActiveTrip | null>(region.id === 'gta' ? 'active-trip' : 'active-trip-' + region.id, null);
 if (activeTrip.peek() && nowSec() - activeTrip.peek()!.startedAt > 4 * 3600) activeTrip.value = null;
 
 // ---------- where you are, only when asked ----------

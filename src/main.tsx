@@ -2,9 +2,10 @@ import { render, type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import '@fontsource-variable/manrope';
 import './styles.css';
-import { back, checkSession, dark, expired, feedState, live, loadSchedule, now, page, scheduleError, session, toast } from './data.ts';
+import { back, checkSession, cityChosen, dark, expired, feedState, loadSchedule, page, region, scheduleError, session, toast } from './data.ts';
 import { effect } from '@preact/signals';
-import { FEED_MAX_AGE } from './lib/live.ts';
+import { AGENCIES } from './lib/regions.ts';
+import { CityScreen } from './ui/City.tsx';
 import { picking } from './scene.ts';
 import { AboutScreen, AlertsScreen, LoginScreen, PlacesScreen, SettingsScreen } from './ui/Other.tsx';
 import { Dock, TopNav } from './ui/Dock.tsx';
@@ -20,7 +21,7 @@ import { down, Handle, restSheet, scrolled, track } from './ui/sheet.tsx';
 
 const SCREENS: Record<string, [ComponentType, 'low' | 'mid' | 'high', string]> = {
   '': [HomeScreen, 'mid', 'Home'], plan: [PlanScreen, 'mid', 'Plan a trip'], trip: [TripScreen, 'low', 'Your trip'], near: [NearScreen, 'low', 'Nearby'], routes: [RoutesScreen, 'high', 'Routes'], route: [RouteScreen, 'low', 'Route'],
-  stop: [StopScreen, 'low', 'Stop'], alerts: [AlertsScreen, 'high', 'Alerts'], places: [PlacesScreen, 'high', 'Saved places'], settings: [SettingsScreen, 'high', 'Settings'], about: [AboutScreen, 'high', 'Data and credits'],
+  stop: [StopScreen, 'low', 'Stop'], alerts: [AlertsScreen, 'high', 'Alerts'], places: [PlacesScreen, 'high', 'Saved places'], settings: [SettingsScreen, 'high', 'Settings'], about: [AboutScreen, 'high', 'Data and credits'], city: [CityScreen, 'high', 'Choose your city'],
 };
 
 function MapSlot() {
@@ -42,17 +43,18 @@ function Lens({ at }: { at: string }) {
 const MapCredit = () => <p class="mapcredit">Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>;
 
 function FeedNote() {
-  const l = live.value, quiet = l.tripsAt > 0 && now.value - Math.max(l.tripsAt, l.subwayAt) > FEED_MAX_AGE;
-  const text = scheduleError.value || (navigator.onLine === false ? 'You are offline. Times are from the schedule.' : expired.value ? 'The TTC schedule on file has expired. Times may be wrong until it updates.' : feedState.value.failing || quiet ? 'The TTC live feed is quiet. Times are from the schedule.' : '');
-  return text ? <p class="feednote" role="status"><Icon n="info" size={16} />{text}{scheduleError.value && <button type="button" class="link" onClick={loadSchedule}>Try again</button>}</p> : null;
+  const names = (l: string[]) => l.map((a) => AGENCIES[a].short).join(' and '), quiet = feedState.value.quiet, old = expired.value;
+  const text = scheduleError.value || (navigator.onLine === false ? 'You are offline. Times are from the schedule.' : old.length ? `The ${names(old)} schedule on file has expired. Times may be wrong until it updates.` : quiet.length ? `The live feed from ${names(quiet)} is quiet. Its times are from the schedule.` : '');
+  return text ? <p class="feednote" role="status"><Icon n="info" size={16} />{text}{scheduleError.value && <button type="button" class="link" onClick={() => loadSchedule('reload')}>Try again</button>}</p> : null;
 }
 
 function App() {
   const s = session.value, name = page.value.parts[0] ?? '', [Screen, level, title] = SCREENS[name] ?? SCREENS[''], k = page.value.path;
-  useLayoutEffect(restSheet, [k, s]);
-  useEffect(() => { document.title = s === 'in' ? `${title} · Toronto transit` : 'Toronto transit'; }, [k, s]);
+  useLayoutEffect(restSheet, [k, s, cityChosen.value]);
+  useEffect(() => { document.title = s === 'in' ? `${title} · ${region.name} transit` : 'Transit'; }, [k, s]);
   if (s === 'checking') return <div class="ambient boot"><Loading what="Opening" /></div>;
   if (s !== 'in') return <div class="ambient boot"><main class="glass login-card"><LoginScreen /></main></div>;
+  if (!cityChosen.value) return <div class="ambient boot"><main class="glass login-card"><CityScreen /></main></div>;
   return <>
     <div class="ambient" aria-hidden="true" /><MapSlot />
     {picking.value ? <div class="pickbar glass" role="status"><Icon n="pin" /><span>Tap the map to choose a place</span><button type="button" class="btn btn-small" onClick={() => { picking.value = null; }}>Cancel</button></div> : <Dock />}
@@ -70,5 +72,9 @@ function App() {
 
 effect(() => { const d = document.documentElement; d.classList.add('theme-swap'); d.dataset.theme = dark.value ? 'dark' : 'light'; tintGlass(dark.value); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.remove('theme-swap'))); });
 render(<App />, document.getElementById('app')!);
-checkSession(); loadSchedule();
-if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+checkSession(); if (cityChosen.peek()) loadSchedule();
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => {
+  // Files that arrived before the service worker did are not in its store yet, and without them the app would not open offline
+  const keep = (r: ServiceWorkerRegistration) => r.active?.postMessage([...performance.getEntriesByType('resource').map((e) => e.name), `${location.origin}/data/${region.id}/net.json`]);
+  navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((r) => { keep(r); setTimeout(() => keep(r), 8000); }).catch(() => {});
+});

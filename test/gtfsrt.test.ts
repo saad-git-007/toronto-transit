@@ -24,9 +24,23 @@ describe('decodeFeed', () => {
     const f = decodeFeed(new Uint8Array([...header, ...len(2, [...str(1, '4'), ...len(3, [...len(1, str(1, 'T')), ...stu, ...skip, ...int(4, 5)])])]));
     expect(f.trips[0].stops).toEqual([{ stopId: '982', seq: 39, time: 1797907170, skipped: false }, { stopId: '985', seq: 40, time: 0, skipped: true }]);
   });
+  it('tells when a waiting vehicle leaves from when it came', () => {
+    const at = (arr: number, dep: number) => len(2, [...str(4, 'X'), ...(arr ? len(2, int(2, arr)) : []), ...(dep ? len(3, int(2, dep)) : [])]), t = 1797907170;
+    const f = decodeFeed(new Uint8Array([...header, ...len(2, [...str(1, '4'), ...len(3, [...len(1, str(1, 'T')), ...at(t, t + 900), ...at(t, t), ...at(0, t)])])]));
+    expect(f.trips[0].stops.map((s) => [s.time - t, s.leaves && s.leaves - t])).toEqual([[0, 900], [0, undefined], [0, undefined]]);
+  });
   it('rejects a cut-off feed instead of returning part of it', () => {
     const whole = new Uint8Array([...header, ...len(2, [...str(1, '1'), ...len(4, str(7, '4587'))])]);
     expect(() => decodeFeed(whole.subarray(0, whole.length - 3))).toThrow();
+  });
+  it('reads the number painted on the bus only where it is not the id', () => {
+    const v = (id: string, label: string) => len(2, [...str(1, id), ...len(4, len(8, [...str(1, id), ...str(2, label)]))]);
+    const f = decodeFeed(new Uint8Array([...header, ...v('2137', '1037'), ...v('1783', '1783'), ...len(2, [...str(1, 't'), ...len(3, [...len(1, str(1, 'T')), ...len(3, [...str(1, '2137'), ...str(2, '1037')])])])]));
+    expect(f.vehicles.map((x) => [x.id, x.label])).toEqual([['2137', '1037'], ['1783', undefined]]); expect(f.trips[0]).toMatchObject({ vehicleId: '2137', vehicleLabel: '1037' });
+  });
+  it('reads a feed without a time, a vehicle without a bearing and a trip cancelled without a route', () => {
+    const f = decodeFeed(new Uint8Array([...len(1, str(1, '2.0')), ...len(2, [...str(1, '1'), ...len(4, len(2, [...f32(1, 51), ...f32(2, -114)]))]), ...len(2, [...str(1, '2'), ...len(3, len(1, [...str(1, 'T'), ...int(4, 3)]))])]));
+    expect(f.timestamp).toBe(0); expect(f.vehicles[0]).toMatchObject({ bearing: null, timestamp: 0, routeId: '', tripId: '' }); expect(f.trips[0]).toMatchObject({ tripId: 'T', routeId: '', relationship: 3, stops: [] });
   });
   it('reads an empty feed', () => { expect(decodeFeed(new Uint8Array(header)).vehicles).toEqual([]); });
 });

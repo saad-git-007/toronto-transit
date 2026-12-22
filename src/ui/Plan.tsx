@@ -1,45 +1,50 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import { activeTrip, api, byId, files, go, here, live, locate, locating, now, nowSec, planner, routes, save, saved, say, stops, unsave, used, type PlaceFav, type Saved, type TripFav } from '../data.ts';
+import { activeTrip, agencies, api, byId, inCity, mine, files, go, here, live, locate, locating, meta, now, nowSec, planner, region, routes, save, saved, say, stops, unsave, used, type PlaceFav, type Saved, type TripFav } from '../data.ts';
 import { geocode, type Place } from '../lib/planner.ts';
+import { norm, rankPlaces, searchLandmarks, searchStops } from '../lib/places.ts';
 import { signature, type Option } from '../lib/options.ts';
 import { headsign } from '../lib/live.ts';
-import { inkOn } from '../lib/ink.ts';
+import { AGENCIES } from '../lib/regions.ts';
+import { colourOf, modeOf, shortOf, signOf } from './look.ts';
 import { isMajor } from '../lib/alerts.ts';
-import { clock, serviceDayStart, torontoDate } from '../lib/time.ts';
+import { clock, serviceDayStart, cityDate } from '../lib/time.ts';
 import { favId, find, options, query, recent, remember, search, swap } from '../plan.ts';
 import { emptyScene, picking, scene } from '../scene.ts';
 import { AlertLine, Chips, Empty, Loading, Mark, Segments, Star, minutes, span, until, useRoutes } from './bits.tsx';
 import { Icon } from './icons.tsx';
 
-const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^\w\s]/g, '').replace(/\b(street|st)\b/g, 'st').replace(/\b(avenue|ave)\b/g, 'ave');
 
 /** Start or destination: saved places and stops as you type, addresses a moment later, or a tap on the map. */
 export function PlaceField({ label, value, onPick, allowHere, autofocus }: { label: string; value: Place | null; onPick: (p: Place, here?: boolean) => void; allowHere?: boolean; autofocus?: boolean }) {
-  const text = useSignal(value?.name ?? ''), open = useSignal(false), found = useSignal<Place[]>([]), busy = useSignal(false), failed = useSignal(false), active = useSignal(-1);
+  const text = useSignal(value?.name ?? ''), open = useSignal(false), found = useSignal<Place[]>([]), busy = useSignal(false), failed = useSignal(false), late = useSignal(false), active = useSignal(-1);
   const input = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), picked = useRef(false), id = 'pf-' + label.toLowerCase().replace(/\W/g, '');
   useEffect(() => { text.value = value?.name ?? ''; }, [value]);
   useEffect(() => { if (autofocus) input.current?.focus(); }, []);
   const typed = text.value.trim(), dirty = typed !== (value?.name ?? '');
   useEffect(() => {
     if (!open.value || !dirty || typed.length < 3) { found.value = []; busy.value = false; return; }
-    const stop = new AbortController(); busy.value = true; failed.value = false;
+    const stop = new AbortController(); busy.value = true; failed.value = false; late.value = false;
+    // Stops on this device wait a moment for the addresses, so that nothing moves under a finger
+    const slow = setTimeout(() => { late.value = true; }, 1800);
     const t = setTimeout(async () => {
-      try { found.value = (await geocode(typed, planner.value, { signal: stop.signal })).slice(0, 6); busy.value = false; }
-      catch (e) { if (!stop.signal.aborted) { failed.value = true; busy.value = false; } }
+      try { found.value = await geocode(typed, planner.value, { signal: stop.signal }, region); busy.value = false; }
+      catch (e) { if (!stop.signal.aborted) { failed.value = true; found.value = []; busy.value = false; } }
     }, 350);
-    return () => { clearTimeout(t); stop.abort(); };
+    return () => { clearTimeout(t); clearTimeout(slow); stop.abort(); };
   }, [typed, open.value, dirty]);
-  const places = saved.value.filter((s) => s.kind === 'place').map((s) => s.data as PlaceFav), q = dirty ? norm(typed) : '';
-  const own = places.filter((p) => !q || norm(p.name).includes(q)), past = recent.value.filter((p) => (!q || norm(p.name).includes(q)) && !own.some((o) => o.name === p.name)).slice(0, q ? 2 : 5);
+  const places = mine.value.filter((s) => s.kind === 'place').map((s) => s.data as PlaceFav), q = dirty ? norm(typed) : '';
+  const own = places.filter((p) => !q || norm(p.name).includes(q)), past = recent.value.filter((p) => inCity(p) && (!q || norm(p.name).includes(q)) && !own.some((o) => o.name === p.name)).slice(0, q ? 2 : 5);
+  const near = useMemo(() => (open.value && dirty && typed.length >= 2 ? [...searchLandmarks(region.id, typed), ...(stops.value ? searchStops(stops.value.all(), typed) : [])] : []), [typed, open.value, dirty, stops.value]);
+  const results = q && (!busy.value || late.value) ? rankPlaces(typed, [...found.value, ...near]) : [];
   const rows: { p: Place | null; icon: string; name: string; detail?: string; act?: () => void }[] = [
     ...(allowHere && !q ? [{ p: null, icon: 'here', name: locating.value ? 'Finding you…' : 'Use my current location', act: async () => { const h = await locate(); if (h) choose({ name: 'Current location', ...h }, true); } }] : []),
     ...own.map((p) => ({ p, icon: p.icon === 'home' ? 'home' : p.icon === 'work' ? 'work' : 'pin', name: p.name, detail: 'Saved place' })),
     ...past.map((p) => ({ p, icon: 'clock', name: p.name, detail: p.detail })),
-    ...found.value.map((p) => ({ p, icon: p.stopId ? 'route' : 'pin', name: p.name, detail: p.detail })),
+    ...results.map((p) => ({ p, icon: 'routes' in p ? signOf((p as { routes: string[] }).routes) : p.stopId ? 'route' : 'pin', name: p.name, detail: p.detail })),
     { p: null, icon: 'map', name: 'Choose on the map', act: () => { open.value = false; input.current?.blur(); picking.value = (at) => { picking.value = null; choose({ name: 'Point on the map', detail: `${at.lat.toFixed(4)}, ${at.lon.toFixed(4)}`, ...at }); }; } },
   ];
-  const choose = (p: Place, isHere = false) => { picked.current = true; open.value = false; active.value = -1; text.value = p.name; remember(p); onPick(p, isHere); input.current?.blur(); };
+  const choose = ({ also: _a, pull: _p, ...p }: Place, isHere = false) => { picked.current = true; open.value = false; active.value = -1; text.value = p.name; remember(p); onPick(p, isHere); input.current?.blur(); };
   const pick = (r: (typeof rows)[number]) => { if (r.act) r.act(); else if (r.p) choose(r.p); };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open.value = true; active.value = (active.value + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length; }
@@ -54,8 +59,8 @@ export function PlaceField({ label, value, onPick, allowHere, autofocus }: { lab
     {open.value && <div class="pf-list" id={id + '-list'} role="listbox" aria-label={`${label} suggestions`}>
       {rows.map((r, i) => <div role="option" id={`${id}-${i}`} aria-selected={i === active.value} class="pf-row" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}><Icon n={r.icon} size={18} /><span><b>{r.name}</b>{r.detail && <small>{r.detail}</small>}</span></div>)}
       {busy.value && <Loading what="Searching addresses" />}
-      {failed.value && <p class="pf-note">Address search did not answer. Try again, or choose on the map.</p>}
-      {!busy.value && !failed.value && q.length >= 3 && !found.value.length && !own.length && <p class="pf-note">No address found. Check the spelling, or choose on the map.</p>}
+      {failed.value && <p class="pf-note">Address search did not answer. You can still pick a stop or choose on the map.</p>}
+      {!busy.value && !failed.value && q.length >= 3 && !results.length && !own.length && <p class="pf-note">No address found. Check the spelling, or choose on the map.</p>}
     </div>}
   </div>;
 }
@@ -63,9 +68,9 @@ export function PlaceField({ label, value, onPick, allowHere, autofocus }: { lab
 const pad = (n: number) => String(n).padStart(2, '0');
 function WhenField() {
   const q = query.value, set = (o: Partial<typeof q>) => { query.value = { ...q, ...o }; find(); };
-  // The picker works in Toronto time whatever the phone is set to
-  const local = (t: number) => { const d = torontoDate(t), s = Math.max(0, t - serviceDayStart(d)); return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}T${pad(Math.floor(s / 3600) % 24)}:${pad(Math.floor((s % 3600) / 60))}`; };
-  const parse = (v: string) => { const m = /^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/.exec(v); return m ? serviceDayStart(m[1] + m[2] + m[3]) + +m[4] * 3600 + +m[5] * 60 : 0; };
+  // The picker works in the city's time whatever the phone is set to
+  const local = (t: number) => { const d = cityDate(t), s = Math.max(0, t - serviceDayStart(d)); return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}T${pad(Math.floor(s / 3600) % 24)}:${pad(Math.floor((s % 3600) / 60))}`; };
+  const parse = (v: string) => { const m = /^(20\d\d)-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(v); return m ? serviceDayStart(m[1] + m[2] + m[3]) + +m[4] * 3600 + +m[5] * 60 : 0; };
   return <div class="when"><Segments label="When" value={q.when} options={[['now', 'Leave now'], ['leave', 'Leave at'], ['arrive', 'Arrive by']]} onChange={(when) => set({ when, time: q.time > nowSec() ? q.time : Math.ceil((nowSec() + 1800) / 900) * 900 })} />
     {q.when !== 'now' && <label class="when-time"><span>{q.when === 'leave' ? 'Leave at' : 'Arrive by'}</span><input type="datetime-local" value={local(q.time)} onChange={(e) => { const t = parse(e.currentTarget.value); if (t) set({ time: t }); }} /></label>}</div>;
 }
@@ -99,9 +104,9 @@ function OptionCard({ o, best }: { o: Option; best: boolean }) {
     <button type="button" class="option-main" onClick={start}>
       <span class="option-time"><strong>{span(o.arriveAt - o.leaveAt)}</strong><span>Arrive {clock(o.arriveAt)}</span></span>
       <Chips legs={o.it.legs} />
-      <span class="option-leave">{first ? <><b>{leave < 60 ? 'Leave now' : `Leave ${leave < 3600 ? `in ${minutes(leave)} min` : `at ${clock(o.leaveAt)}`}`}</b><span>{headsign(first.leg.headsign).branch || first.leg.routeShort} at {clock(first.board)}</span><Mark c={first.chosen ?? { live: false, state: 'scheduled', route: first.leg.routeId }} /></> : <b>Walk all the way</b>}</span>
+      <span class="option-leave">{first ? <><b>{leave < 60 ? 'Leave now' : `Leave ${leave < 3600 ? `in ${minutes(leave)} min` : `at ${clock(o.leaveAt)}`}`}</b><span>{headsign(first.leg.headsign, first.leg.routeId).branch || shortOf(first.leg.routeId)} at {clock(first.board)}</span><Mark c={first.chosen ?? { live: false, state: 'scheduled', route: first.leg.routeId }} /></> : <b>Walk all the way</b>}</span>
       <span class="option-facts"><span><Icon n="walk" size={15} />{span(o.walkSeconds)} walk</span><span><Icon n="swap" size={15} />{o.transfers === 0 ? 'No transfers' : o.transfers === 1 ? '1 transfer' : `${o.transfers} transfers`}</span>{o.waitOutside >= 90 && <span><Icon n="clock" size={15} />{span(o.waitOutside)} outside</span>}</span>
-      {(major.length > 0 || o.tight || o.uncertain) && <span class="option-flags">{major.length > 0 && <span class="flag"><Icon n="alert" size={14} />{major.length === 1 ? `${major[0].routes[0] ?? ''} ${major[0].effect === 4 ? 'detour' : 'service problem'}`.trim() : `${major.length} service problems`}</span>}{o.tight && <span class="flag"><Icon n="clock" size={14} />Tight transfer</span>}{o.uncertain && <span class="flag flag-soft"><Icon n="info" size={14} />Vehicle match uncertain</span>}</span>}
+      {(major.length > 0 || o.tight || (o.uncertain && navigator.onLine)) && <span class="option-flags">{major.length > 0 && <span class="flag"><Icon n="alert" size={14} />{major.length === 1 ? `${major[0].routes[0] ? shortOf(major[0].routes[0]) : ''} ${major[0].effect === 4 ? 'detour' : 'service problem'}`.trim() : `${major.length} service problems`}</span>}{o.tight && <span class="flag"><Icon n="clock" size={14} />Tight transfer</span>}{o.uncertain && navigator.onLine && <span class="flag flag-soft"><Icon n="info" size={14} />Vehicle match uncertain</span>}</span>}
     </button>
   </article>;
 }
@@ -110,8 +115,9 @@ export function PlanScreen() {
   const q = query.value, s = search.value, list = options.value, ids = useMemo(() => [...new Set(s.list.flatMap((i) => i.legs.map((l) => l.routeId)).filter(Boolean))].sort(), [s.list]);
   useRoutes(ids);
   useEffect(() => { if (q.from && q.to) find(); }, []);
-  // Options get old: search again after three minutes on screen
-  useEffect(() => { if (q.when === 'now' && s.state === 'done' && now.value - s.at > 180) find(true); }, [now.value]);
+  // Options get old: search again after three minutes on screen, or when the last one has gone
+  useEffect(() => { if (q.when === 'now' && s.state === 'done' && now.value - s.at > (s.list.length && !list.length ? 20 : 180)) find(true); }, [now.value]);
+  const m = meta.value, day = cityDate(q.when === 'now' ? now.value : q.time), ended = m && q.from && q.to ? agencies.value.filter((a) => day > m.feeds[a].end) : [], dayName = (d: string) => `${+d.slice(6)} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+d.slice(4, 6) - 1]}`;
   const shown = list[0];
   useEffect(() => {
     if (!q.from || !q.to) { scene.value = emptyScene; return; }
@@ -125,14 +131,10 @@ export function PlanScreen() {
     <SearchForm autofocus={!q.to && matchMedia('(pointer: fine)').matches} /><WhenField />
     {s.state === 'busy' && !list.length && <Loading what="Finding the best ways there" />}
     {s.state === 'failed' && <Empty icon="alert" title="No answer">{s.error}<br /><button type="button" class="btn" onClick={() => find(true)}>Try again</button></Empty>}
-    {s.state === 'done' && !list.length && <Empty icon="route" title="No TTC trip found">Try another time, or a start or destination closer to a stop.</Empty>}
+    {s.state === 'done' && !list.length && <Empty icon="route" title="No trip found">{ended.length ? ended.map((a) => AGENCIES[a].short).join(', ') + ' trips cannot be planned for that day yet.' : 'Try another time, or a start or destination closer to a stop.'}</Empty>}
+    {ended.length > 0 && <p class="note"><Icon n="info" size={16} />{ended.map((a) => `${AGENCIES[a].short}'s schedule on file ends ${dayName(m!.feeds[a].end)}`).join('. ')}. The next one is added when it comes out.</p>}
     {list.length > 0 && <section class="stagger options" aria-label="Trip options" key={s.key}>{list.map((o, i) => <OptionCard key={o.id} o={o} best={i === 0} />)}</section>}
     {alerts.length > 0 && <section aria-label="Alerts on these trips" class="alerts-in">{alerts.slice(0, 4).map((a) => <AlertLine key={a.id} a={a} />)}</section>}
-    {list.length > 0 && <p class="fine">Trip planning by <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>. {s.state === 'busy' ? 'Updating…' : <button type="button" class="link" onClick={() => find(true)}>Search again</button>}</p>}
+    {list.length > 0 && <p class="fine">Trips planned on this device and by <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>. {s.state === 'busy' ? 'Updating…' : <button type="button" class="link" onClick={() => find(true)}>Search again</button>}</p>}
   </>;
 }
-/** Subway lines keep their own colours on the map. */
-export const lineInk = (route: string) => { const r = routes.value.get(route); return ['1', '2', '4', '5', '6'].includes(route) && r ? { color: '#' + r.color, ink: '#' + inkOn(r.color, r.text) } : {}; };
-/** The colour a vehicle's marker and badge wear. */
-export const vehicleInk = (route: string) => lineInk(route).color ?? getComputedStyle(document.documentElement).getPropertyValue('--badge').trim();
-export const colourOf = (route: string) => { const r = routes.value.get(route); return ['1', '2', '4', '5', '6'].includes(route) && r ? '#' + r.color : getComputedStyle(document.documentElement).getPropertyValue('--map-ride').trim() || '#2563eb'; };

@@ -42,6 +42,8 @@ export function nightStyle(style: StyleSpecification): StyleSpecification {
     }
     // Pictures cannot be recoloured, so shaded relief and patterns step back instead
     if (layer.type === 'raster') paint['raster-opacity'] = 0.08; else if ('fill-pattern' in paint) paint['fill-opacity'] = 0.15; else if (layer.type === 'symbol' && layer.layout?.['icon-image']) paint['icon-opacity'] = 0.75;
+    // Highway shields are white pictures. At night only their number stays, in light text
+    if (/shield/.test(layer.id)) Object.assign(paint, { 'icon-opacity': 0, 'text-color': 'hsl(219,30%,80%)', 'text-halo-color': 'hsl(222,36%,10%)', 'text-halo-width': 1.4 });
     return { ...layer, paint } as typeof layer;
   }) };
 }

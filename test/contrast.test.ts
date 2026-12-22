@@ -41,3 +41,10 @@ describe.each(THEMES)('%s theme', (_, v, maps) => {
   it('vehicles stand out from the map by their white outline or their own colour', () => { for (const m of maps) expect(Math.max(ratio(parse('#ffffff'), parse(m)), ratio(parse(v['--badge']), parse(m))), m).toBeGreaterThanOrEqual(3); });
 });
 it('no colour depends on a deleted theme', () => { expect(css).not.toMatch(/data-look/); });
+
+// The map puts a marker in its place with `transform`. The separate scale, rotate and translate properties apply on top of
+// that and move the whole marker across the map, so they may only be used on what is inside it
+it('no style shifts a map marker away from its place', () => {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel, body]) => sel.split(',').some((q) => /(^|[\s>])\.(veh|me)(-(?!body|arrow|logo|eta|tag)[a-z]+)?(:[a-z-]+)*$/.test(q.trim())) && /(^|[;\s])(scale|rotate|translate|transform)\s*:/.test(body));
+  expect(rules.map(([, sel]) => sel.trim())).toEqual([]);
+});

@@ -1,8 +1,7 @@
 // The panel over the map, and moving it down and up. On phones its movement is ordinary scrolling, so it follows the
 // finger and keeps its momentum in every browser. The handle adds a tap, a mouse drag and the keyboard.
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
-import { now } from '../data.ts';
 
 /** Lowered, so the map has the screen. */
 export const down = signal(false);
@@ -47,8 +46,12 @@ function headingText() { const h = document.querySelector('.screen h1:not(.sr-on
 
 export function Handle({ title }: { title: string }) {
   const drag = useRef<{ y: number; from: number; moved: boolean } | null>(null), dragged = useRef(false), low = down.value;
-  // The trip screen's heading changes as you go, so the lowered panel reads it again on every tick
-  const heading = low && now.value ? headingText() || title : '';
+  // The trip screen's heading changes as you go, so the lowered panel's title follows it
+  const [text, setText] = useState(''), heading = low ? text || title : '';
+  useEffect(() => {
+    const s = shell(); if (!low || !s) return;
+    const read = () => setText(headingText()), o = new MutationObserver(read); read(); o.observe(s.querySelector('.screen')?.parentElement ?? s, { subtree: true, childList: true, characterData: true }); return () => o.disconnect();
+  }, [low]);
   const end = () => {
     const d = drag.current, s = shell()!; drag.current = null; if (!d?.moved) return;
     dragged.current = true;

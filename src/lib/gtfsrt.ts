@@ -1,11 +1,23 @@
 // A small GTFS-Realtime reader. It decodes only the fields this app uses and skips the rest,
 // which keeps the protobuf library (and its size) out of the phone's download.
 
-export interface StopPrediction { stopId: string; seq: number; time: number; skipped: boolean }
-export interface TripUpdate { tripId: string; routeId: string; relationship: number; vehicleId: string; timestamp: number; stops: StopPrediction[] }
+export interface StopPrediction {
+  stopId: string; seq: number;
+  /** When it gets there, or when it leaves if only that is known. */
+  time: number; skipped: boolean;
+  /** When it leaves, only where it waits: a bus can stand at a terminal for a quarter of an hour. */
+  leaves?: number;
+}
+export interface TripUpdate {
+  tripId: string; routeId: string; relationship: number; vehicleId: string; timestamp: number; stops: StopPrediction[];
+  /** As in Vehicle. */
+  vehicleLabel?: string;
+}
 export interface Vehicle {
   id: string; tripId: string; routeId: string; relationship: number; lat: number; lon: number; bearing: number | null; speed: number | null;
   timestamp: number; stopId: string; seq: number; status: number; occupancy: number | null;
+  /** The number painted on it, where that is not the id: MiWay's 2137 is bus 1037. */
+  label?: string;
   /** Only from the backup feed, which knows a direction but no trip. */
   dir?: number;
 }
@@ -70,7 +82,7 @@ function trip(r: Reader) {
   r.each((f) => { if (f === 1) t.tripId = r.str(); else if (f === 5) t.routeId = r.str(); else if (f === 4) t.relationship = r.varint(); else return false; });
   return t;
 }
-function vehicleId(r: Reader) { let id = ''; r.each((f) => { if (f === 1) id = r.str(); else return false; }); return id; }
+function vehicleId(r: Reader) { let id = '', label = ''; r.each((f) => { if (f === 1) id = r.str(); else if (f === 2) label = r.str(); else return false; }); return { id, label: label && label !== id ? label : undefined }; }
 function eventTime(r: Reader) { let t = 0; r.each((f) => { if (f === 2) t = r.varint(); else return false; }); return t; }
 function text(r: Reader) {
   let best = '', en = '';
@@ -87,7 +99,7 @@ function tripUpdate(r: Reader): TripUpdate {
   const u: TripUpdate = { tripId: '', routeId: '', relationship: 0, vehicleId: '', timestamp: 0, stops: [] };
   r.each((f) => {
     if (f === 1) Object.assign(u, trip(r.sub()));
-    else if (f === 3) u.vehicleId = vehicleId(r.sub());
+    else if (f === 3) { const d = vehicleId(r.sub()); u.vehicleId = d.id; if (d.label) u.vehicleLabel = d.label; }
     else if (f === 4) u.timestamp = r.varint();
     else if (f === 2) {
       const s = r.sub(); let arr = 0, dep = 0, rel = 0; const p: StopPrediction = { stopId: '', seq: 0, time: 0, skipped: false };
@@ -95,7 +107,7 @@ function tripUpdate(r: Reader): TripUpdate {
         if (g === 1) p.seq = s.varint(); else if (g === 4) p.stopId = s.str(); else if (g === 2) arr = eventTime(s.sub());
         else if (g === 3) dep = eventTime(s.sub()); else if (g === 5) rel = s.varint(); else return false;
       });
-      p.time = arr || dep; p.skipped = rel === NO_DATA_OR_SKIPPED.SKIPPED;
+      p.time = arr || dep; if (arr && dep > arr) p.leaves = dep; p.skipped = rel === NO_DATA_OR_SKIPPED.SKIPPED;
       u.stops.push(p);
     } else return false;
   });
@@ -108,7 +120,7 @@ function vehicle(r: Reader): Vehicle {
     if (f === 1) Object.assign(v, trip(r.sub()));
     else if (f === 2) { const p = r.sub(); p.each((g) => { if (g === 1) v.lat = p.float(); else if (g === 2) v.lon = p.float(); else if (g === 3) v.bearing = p.float(); else if (g === 5) v.speed = p.float(); else return false; }); }
     else if (f === 3) v.seq = r.varint(); else if (f === 4) v.status = r.varint(); else if (f === 5) v.timestamp = r.varint();
-    else if (f === 7) v.stopId = r.str(); else if (f === 8) v.id = vehicleId(r.sub()); else if (f === 9) v.occupancy = r.varint();
+    else if (f === 7) v.stopId = r.str(); else if (f === 8) { const d = vehicleId(r.sub()); v.id = d.id; if (d.label) v.label = d.label; } else if (f === 9) v.occupancy = r.varint();
     else return false;
   });
   return v;

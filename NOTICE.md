@@ -2,7 +2,23 @@
 
 ## Data
 
-- **TTC schedule and live feeds**: contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/). This project is not run or endorsed by the TTC.
+Schedules and live feeds, by agency. This project is not run or endorsed by any of them.
+
+- **Toronto Transit Commission**: Contains information licensed under the Open Government Licence – Toronto. [Terms](https://open.toronto.ca/open-data-licence/)
+- **GO Transit**: Contains information licensed under the Open Government Licence – Ontario – Metrolinx. [Terms](https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf)
+- **UP Express**: Contains information licensed under the Open Government Licence – Ontario – Metrolinx. [Terms](https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf)
+- **York Region Transit**: Contains public transit information made available under YRT’s Open Data Licence. [Terms](https://www.yrt.ca/about-yrt/open-data/)
+- **MiWay (Mississauga)**: City of Mississauga open data, under its Terms of Use. [Terms](https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data)
+- **Brampton Transit**: City of Brampton open data, CC BY. [Terms](https://brampton.maps.arcgis.com/home/item.html?id=a355aabd5a8c490186bdce559c9c75fb)
+- **Durham Region Transit**: Contains public sector information made available under The Regional Municipality of Durham’s Open Data Licence. [Terms](https://www.durham.ca/regional-government/access-to-information/open-data/)
+- **Hamilton Street Railway**: Contains public sector Data made available under the City of Hamilton’s Open Data Licence. [Terms](https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions)
+- **Oakville Transit**: Contains information licensed under the Open Government Licence – Town of Oakville. [Terms](https://www.oakville.ca/town-hall/plans-strategies/open-data/open-data-licence/)
+- **Milton Transit**: Contains information licensed under the Open Government Licence – Milton. [Terms](https://discover-milton.hub.arcgis.com/pages/disclaimer-and-terms-of-use)
+- **Burlington Transit**: City of Burlington open data, under its Terms of Use. [Terms](https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf)
+- **Calgary Transit**: Contains information licensed under the Open Government Licence – City of Calgary. [Terms](https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa)
+
+Everything else:
+
 - **Trip planning and address search**: [Transitous](https://transitous.org/) and [its sources](https://transitous.org/sources/).
 - **Map**: [OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://www.openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright). The night map is a recoloured copy of the Liberty style, made in the browser.
 

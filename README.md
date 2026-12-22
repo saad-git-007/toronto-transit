@@ -1,19 +1,20 @@
-# Toronto transit
+# Transit
 
-A phone-first web app for the TTC. It answers one question: what is my best way there right now, and where is the vehicle I need?
+A phone-first web app for the Toronto area and Calgary. It answers one question: what is my best way there right now, and where is the vehicle I need?
 
 ![The home, stop and route screens in light and dark](docs/screens.jpg)
 
 <sub>Map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap</sub>
 
+- **Choose a city.** The Toronto area covers the TTC, GO Transit, UP Express, York Region, Mississauga, Brampton, Durham, Hamilton, Burlington, Oakville and Milton together, so a trip can cross from one to the next. Calgary covers its buses and the CTrain.
 - **Plan** a trip and see which vehicle you would board, how far away it is and when to leave.
 - **Favourite** trips, routes, stops and places, with live times on the home screen.
 - **Follow** vehicles on a live map you can turn and tilt into 3D, with gaps and bunching along a route.
-- **Honest times.** Every time says Live, Live estimate (subway) or Scheduled. Old positions turn grey.
+- **Honest times.** Every time says Live, Live estimate (subway and CTrain) or Scheduled. GO, UP Express and Oakville publish no open live feed, so theirs are always Scheduled. Old positions turn grey.
 - **On the map**, each vehicle shows its number and the minutes to your stop. The next one to arrive pulses, with its path to your stop drawn in. Tap another vehicle to see its path instead.
-- **Every TTC stop** is on the map as a blue sign. Tap one to see what is coming.
+- **Every stop** is on the map as a blue sign that shows a bus, streetcar, light rail, subway or train. Tap one to see what is coming.
 
-This is a personal project and is not run by the TTC. Times can be wrong. For questions, [open an issue](https://github.com/saad-git-007/toronto-transit/issues).
+This is a personal project and is not run by any transit agency. Times can be wrong. For questions, [open an issue](https://github.com/saad-git-007/toronto-transit/issues).
 
 ## Run it on your computer
 
@@ -21,7 +22,7 @@ You need Node 22 or newer and `unzip`.
 
 ```sh
 npm install
-npm run schedule                                   # downloads the TTC schedule, about 10 seconds
+npm run schedule                                   # downloads every agency's schedule
 printf 'PASSCODE=choose-one\nSESSION_KEY=%s\n' "$(openssl rand -hex 32)" > .dev.vars
 npx wrangler d1 migrations apply transit --local
 npm run build && npm run preview
@@ -47,16 +48,18 @@ npm run schedule && npm run build && npx wrangler pages deploy dist --project-na
 3. `npm run schedule && npm run build && npx wrangler deploy`
 4. `npx wrangler secret put PASSCODE` with a long passcode, and `npx wrangler secret put SESSION_KEY` with a random value. The app stays shut until both are set. Changing the passcode logs every device out.
 
-**Keep the schedule fresh.** The TTC replaces its schedule every few weeks, and live matching stops working on an old one. The daily job in `.github/workflows/schedule.yml` rebuilds it, and updates the Pages site named in it if the repository has the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. GitHub pauses scheduled jobs after 60 days without a commit. The app warns you when its schedule has expired.
+**Keep the schedule fresh.** Agencies replace their schedules every few weeks, and live matching stops working on an old one. The daily job in `.github/workflows/schedule.yml` rebuilds it, and updates the Pages site named in it if the repository has the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. GitHub pauses scheduled jobs after 60 days without a commit. The app warns you when its schedule has expired.
 
 ## How it works
 
 | Part | What it does |
 |---|---|
-| `scripts/build-schedule.mjs` | Turns the TTC's GTFS file into small files, one per route |
+| `scripts/build-schedule.mjs` | Turns each agency's GTFS file into small files, one per route, and a compact network for the route finder |
 | `worker/` | A relay that cuts the live feeds down to the routes on screen, plus the login and saved items of the private version |
 | `functions/` | Runs the same server code on Cloudflare Pages, without a passcode or a database |
-| `src/lib/` | Reads the live feed, matches a planned trip to a real vehicle, ranks options |
+| `src/lib/regions.ts` | The cities, their agencies and what each one publishes. Adding a city starts here |
+| `src/lib/router.ts` | Finds trips on the device, across agencies and without a connection |
+| `src/lib/` | Reads the live feeds, matches a planned trip to a real vehicle, ranks options |
 | `src/ui/glass.ts` | Bends the map under the rim of the glass panel |
 | `src/ui/night.ts` | Recolours the Liberty map for dark mode, since Liberty is light only |
 

@@ -3,31 +3,35 @@ import { effect, signal } from '@preact/signals';
 import { LngLatBounds, Map as GL, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { dark, go, goLive, here, locating, me as live, page, say, stops } from '../data.ts';
-import { FEED_MAX_AGE, isRail } from '../lib/live.ts';
+import { dark, go, goLive, here, inCity, locating, me as live, page, region, routes, say, stops } from '../data.ts';
+import { FEED_MAX_AGE } from '../lib/live.ts';
+import type { Mode } from '../lib/regions.ts';
 import { copyMap, showGlass } from './glass.ts';
 import { down, lowerSheet, sheetTop } from './sheet.tsx';
 import { nightStyle } from './night.ts';
 import { picking, refit, scene, type Scene, type SceneVehicle } from '../scene.ts';
-import { busSvg, SOLID, trainSvg } from './icons.tsx';
+import { modeSvg, SOLID } from './icons.tsx';
+import { signOf } from './look.ts';
 
 setWorkerUrl(workerUrl);
 /** The map opens flat. Liberty carries a `building-3d` layer from zoom 14 up, so tilting it by hand shows the buildings. */
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const SKY = { light: { 'sky-color': '#a9cdf5', 'horizon-color': '#eef4fb', 'fog-color': '#eef2f5', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.75 }, dark: { 'sky-color': '#0a1226', 'horizon-color': '#24345a', 'fog-color': '#1a2440', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.75 } };
-/** The map's own bus stops are only pictures. The TTC's take their place, and open when tapped. */
+/** The map's own bus stops are only pictures. Ours take their place, and open when tapped. */
 const OURS = ['any', ['==', ['get', 'class'], 'bus'], ['in', ['get', 'subclass'], ['literal', ['bus_stop', 'subway', 'tram_stop']]]];
 const bare = (s: StyleSpecification): StyleSpecification => ({ ...s, layers: s.layers.map((l) => (l.id.startsWith('poi_') && 'filter' in l && l.filter ? { ...l, filter: ['all', l.filter, ['!', OURS]] } as unknown as typeof l : l)) });
 const dress = (night: boolean) => (_: unknown, next: StyleSpecification): StyleSpecification => ({ ...(night ? nightStyle(bare(next)) : bare(next)), sky: SKY[night ? 'dark' : 'light'] });
-/** A stop's sign: a white bus or train on a blue square, drawn once at three times its size so it stays sharp. */
-function sign(n: 'bus' | 'train') {
+/** A stop's sign: a white bus, streetcar or train on a blue square, drawn once at three times its size so it stays sharp. */
+const SIGNS: Mode[] = ['bus', 'streetcar', 'lrt', 'subway', 'train'];
+function sign(n: Mode) {
   const c = document.createElement('canvas').getContext('2d')!; c.canvas.width = c.canvas.height = 90; c.scale(3, 3);
   c.fillStyle = '#fff'; c.beginPath(); c.roundRect(0.5, 0.5, 29, 29, 8.5); c.fill(); c.fillStyle = '#1b67e3'; c.beginPath(); c.roundRect(2.5, 2.5, 25, 25, 6.5); c.fill();
   c.translate(5.7, 5.7); c.scale(0.775, 0.775); c.fillStyle = '#fff'; c.fill(new Path2D(SOLID[n]), 'evenodd'); return c.getImageData(0, 0, 90, 90);
 }
-/** Logos for the markers, by agency. A vehicle of an agency that is not here gets the bus or train drawing. */
-const LOGOS: Record<string, { src: string; w: number; h: number }> = { TTC: { src: '/logos/ttc.svg', w: 36, h: 14 } };
-const BOUNDS: [[number, number], [number, number]] = [[-80.4, 43.2], [-78.4, 44.3]];
+/** Logos for the markers, by agency. The others show only what kind of vehicle it is, in their own colour. */
+const LOGOS: Record<string, { src: string; w: number; h: number }> = { ttc: { src: '/logos/ttc.svg', w: 36, h: 14 } };
+const [W, S, E, N] = region.box, // Wide enough that a long line still fits in the part above the panel
+  BOUNDS: [[number, number], [number, number]] = [[W - 1.6, S - 3.2], [E + 1.6, N + 1.4]];
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wide = () => matchMedia('(min-width: 1021px)').matches;
@@ -40,7 +44,7 @@ function fc(features: any[]) { return { type: 'FeatureCollection' as const, feat
 export default function MapView() {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const map = new GL({ container: el.current!, style: STYLE, transformStyle: dress(dark.peek()), center: [-79.3925, 43.6575], zoom: 11.6, pitch: 0, maxPitch: 85, attributionControl: false, maxBounds: BOUNDS });
+    const map = new GL({ container: el.current!, style: STYLE, transformStyle: dress(dark.peek()), center: region.centre, zoom: 11.6, pitch: 0, maxPitch: 85, attributionControl: false, maxBounds: BOUNDS });
     // The map's credit is a line in the panel (MapCredit in main.tsx), because the owner wants the map clear
     map.addControl(new NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
     (window as any).__map = map;
@@ -55,7 +59,7 @@ export default function MapView() {
     const centre = (p: { lat: number; lon: number }) => frame([[p.lon - 0.004, p.lat - 0.003], [p.lon + 0.004, p.lat + 0.003]]);
     spot.onclick = async () => {
       const p = await goLive(); if (!p) return;
-      if (p.lon < BOUNDS[0][0] || p.lon > BOUNDS[1][0] || p.lat < BOUNDS[0][1] || p.lat > BOUNDS[1][1]) { say('You are outside the area this map covers.'); return; }
+      if (!inCity(p)) { say(`You are outside the ${region.name} map.`); return; }
       centre(p); following.value = true;
     };
     const stopSpot = effect(() => { spot.className = `spot${live.value ? ' is-live' : ''}${following.value ? ' is-following' : ''}${locating.value ? ' is-busy' : ''}`; spot.setAttribute('aria-label', live.value ? 'Centre on my live position' : 'Show my live position'); spot.title = spot.getAttribute('aria-label')!; spot.setAttribute('aria-pressed', String(following.value)); });
@@ -70,10 +74,10 @@ export default function MapView() {
       map.addLayer({ id: 'ride-case', type: 'line', source: 'lines', filter: ['==', ['get', 'kind'], 'ride'], layout: round, paint: { 'line-color': css('--map-case'), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 15, 11], 'line-opacity': ['case', ['get', 'faded'], 0.3, 0.9] } });
       map.addLayer({ id: 'ride', type: 'line', source: 'lines', filter: ['==', ['get', 'kind'], 'ride'], layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'line-opacity': ['case', ['get', 'faded'], 0.4, 1] } });
       map.addLayer({ id: 'walk', type: 'line', source: 'lines', filter: ['==', ['get', 'kind'], 'walk'], layout: round, paint: { 'line-color': css('--map-walk'), 'line-width': 4, 'line-dasharray': [0.1, 1.9] } });
-      map.addSource('all', { type: 'geojson', data: fc([]) }); for (const n of ['bus', 'train'] as const) if (!map.hasImage(n + '-sign')) map.addImage(n + '-sign', sign(n), { pixelRatio: 3 });
-      const big = ['in', ['get', 'kind'], ['literal', ['end', 'board', 'alight']]], image = ['concat', ['case', ['get', 'rail'], 'train', 'bus'], '-sign'], size = (...z: number[]) => ['interpolate', ['linear'], ['zoom'], 10, z[0], 14, z[1], 17, z[2]] as any;
+      map.addSource('all', { type: 'geojson', data: fc([]) }); for (const n of SIGNS) if (!map.hasImage(n + '-sign')) map.addImage(n + '-sign', sign(n), { pixelRatio: 3 });
+      const big = ['in', ['get', 'kind'], ['literal', ['end', 'board', 'alight']]], image = ['concat', ['get', 'sign'], '-sign'], size = (...z: number[]) => ['interpolate', ['linear'], ['zoom'], 10, z[0], 14, z[1], 17, z[2]] as any;
       // Close up, every stop. Further out only the ones this screen is about, thinned where they would pile up
-      map.addLayer({ id: 'all-sign', type: 'symbol', source: 'all', minzoom: 15, layout: { 'icon-image': image as any, 'icon-size': size(0.5, 0.55, 0.8), 'icon-padding': 1, 'text-field': ['step', ['zoom'], '', 15, ['case', ['get', 'rail'], ['get', 'name'], ''], 16.5, ['get', 'name']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-max-width': 10, 'text-optional': true }, paint: { 'text-color': css('--map-ink'), 'text-halo-color': css('--map-case'), 'text-halo-width': 1.6 } });
+      map.addLayer({ id: 'all-sign', type: 'symbol', source: 'all', minzoom: 15, layout: { 'icon-image': image as any, 'icon-size': size(0.5, 0.55, 0.8), 'icon-padding': 1, 'text-field': ['step', ['zoom'], '', 15, ['case', ['in', ['get', 'sign'], ['literal', ['subway', 'lrt', 'train']]], ['get', 'name'], ''], 16.5, ['get', 'name']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-max-width': 10, 'text-optional': true }, paint: { 'text-color': css('--map-ink'), 'text-halo-color': css('--map-case'), 'text-halo-width': 1.6 } });
       map.addLayer({ id: 'stop-sign', type: 'symbol', source: 'stops', filter: ['all', ['!', ['get', 'place']], ['!', big]] as any, layout: { 'icon-image': image as any, 'icon-size': size(0.48, 0.7, 0.95), 'icon-padding': 0 } });
       map.addLayer({ id: 'stop-sign-big', type: 'symbol', source: 'stops', filter: ['all', ['!', ['get', 'place']], big] as any, layout: { 'icon-image': image as any, 'icon-size': size(0.85, 1, 1.2), 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
       map.addLayer({ id: 'place-dot', type: 'circle', source: 'stops', filter: ['get', 'place'] as any, paint: { 'circle-color': css('--map-stop'), 'circle-stroke-color': css('--map-walk'), 'circle-radius': 9, 'circle-stroke-width': 4.5 } });
@@ -97,7 +101,7 @@ export default function MapView() {
       for (let i = 0; i < 6; i++) {
         const s = pts.map((q) => map.project(q)), x0 = Math.min(...s.map((q) => q.x)), x1 = Math.max(...s.map((q) => q.x)), y0 = Math.min(...s.map((q) => q.y)), y1 = Math.max(...s.map((q) => q.y)), c = map.project(map.getCenter());
         map.jumpTo({ center: map.unproject([c.x + (x0 + x1) / 2 - mid[0], c.y + (y0 + y1) / 2 - mid[1]]) });
-        const step = Math.log2(Math.min(w / Math.max(x1 - x0, 1), h / Math.max(y1 - y0, 1))); map.jumpTo({ zoom: Math.min(16, Math.max(9, map.getZoom() + Math.max(-2, Math.min(2, step)) * 0.9)) });
+        const step = Math.log2(Math.min(w / Math.max(x1 - x0, 1), h / Math.max(y1 - y0, 1))); map.jumpTo({ zoom: Math.min(16, Math.max(7, map.getZoom() + Math.max(-2, Math.min(2, step)) * 0.9)) });
       }
       // One last centring after the final zoom
       const s = pts.map((q) => map.project(q)), c = map.project(map.getCenter()), xs = s.map((q) => q.x), ys = s.map((q) => q.y);
@@ -108,14 +112,14 @@ export default function MapView() {
     const vehicle = (v: SceneVehicle, onVehicle?: (id: string) => void) => {
       let x = markers.get(v.id);
       if (!x) {
-        const b = document.createElement('button'), logo = LOGOS[v.agency ?? 'TTC']; b.type = 'button';
-        b.innerHTML = `<span class="veh-arrow"><svg viewBox="0 0 28 30" aria-hidden="true"><path d="M14 2 26 28 14 19.5 2 28z" /><path d="M14 2 26 28 14 19.5 2 28z" /></svg></span><span class="veh-body${logo ? ' has-logo' : ''}">${logo ? `<span class="veh-logo"><img src="${logo.src}" width="${logo.w}" height="${logo.h}" alt="" draggable="false"></span>` : v.rail ? trainSvg : busSvg}<b></b><i class="veh-eta"></i></span><span class="veh-tag"></span>`;
+        const b = document.createElement('button'), logo = LOGOS[v.agency]; b.type = 'button';
+        b.innerHTML = `<span class="veh-arrow"><svg viewBox="0 0 28 30" aria-hidden="true"><path d="M14 2 26 28 14 19.5 2 28z" /><path d="M14 2 26 28 14 19.5 2 28z" /></svg></span><span class="veh-body${logo ? ' has-logo' : ''}">${logo ? `<span class="veh-logo"><img src="${logo.src}" width="${logo.w}" height="${logo.h}" alt="" draggable="false"></span>` : ''}${modeSvg[v.mode]}<b></b><i class="veh-eta"></i></span><span class="veh-tag"></span>`;
         x = { v, look: '', w: 52, h: 25, el: b, m: new Marker({ element: b }).setLngLat([v.lon, v.lat]).addTo(map) };
         markers.set(v.id, x);
       }
       const { el: b, m } = x; x.v = v;
       b.className = `veh veh-${v.tone}${v.due ? ' veh-due' : ''}${v.picked ? ' veh-picked' : ''}${v.bunched ? ' veh-bunched' : ''}${v.estimated ? ' veh-est' : ''}${v.age > FEED_MAX_AGE ? ' veh-old' : ''} maplibregl-marker`;
-      b.onclick = onVehicle ? (e) => { e.stopPropagation(); onVehicle(v.id); } : null; b.tabIndex = v.tone === 'other' ? -1 : 0;
+      b.onclick = onVehicle ? (e) => { e.stopPropagation(); onVehicle(v.id); } : null; b.tabIndex = 0;
       if (v.color) { b.style.setProperty('--badge', v.color); b.style.setProperty('--badge-ink', v.ink || '#fff'); }
       b.style.zIndex = v.picked ? '5' : v.due ? '4' : v.tone === 'mine' ? '3' : v.tone === 'next' ? '2' : '1';
       const arrow = b.children[0] as HTMLElement; arrow.style.display = v.bearing === null ? 'none' : '';
@@ -134,7 +138,7 @@ export default function MapView() {
       const now = JSON.stringify([s.lines, s.stops]); if (now !== drawn) {
       drawn = now;
       (map.getSource('lines') as GeoJSONSource).setData(fc(s.lines.filter((l) => l.coords.length > 1).map((l) => ({ type: 'Feature', properties: { kind: l.kind, color: l.color, faded: !!l.faded }, geometry: { type: 'LineString', coordinates: l.coords } }))));
-      (map.getSource('stops') as GeoJSONSource).setData(fc(s.stops.map((p) => ({ type: 'Feature', properties: { kind: p.kind, name: p.name, id: p.id || '', place: !!p.place, rail: !!p.rail }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
+      (map.getSource('stops') as GeoJSONSource).setData(fc(s.stops.map((p) => ({ type: 'Feature', properties: { kind: p.kind, name: p.name, id: p.id || '', place: !!p.place, sign: p.sign ?? 'bus' }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
       map.setFilter('all-sign', ['!', ['in', ['get', 'id'], ['literal', s.stops.map((p) => p.id || '')]]]);
       }
       const on = new Set(s.vehicles.map((v) => v.id));
@@ -144,15 +148,15 @@ export default function MapView() {
       if (s.fit?.length && k !== lastFit) {
         lastFit = k;
         frame(s.fit);
-      } else if (!lastFit) { lastFit = 'downtown'; frame([[-79.42, 43.635], [-79.36, 43.675]]); }
+      } else if (!lastFit) { lastFit = 'downtown'; frame([[region.centre[0] - 0.03, region.centre[1] - 0.02], [region.centre[0] + 0.03, region.centre[1] + 0.02]]); }
     };
     // Vehicles under the panel or the dock would only shine through the glass and get in the way of the text
     const cover = () => { const over = ['.pane', '.dock-bar'].map((q) => document.querySelector(q)?.getBoundingClientRect()).filter((r) => !!r?.width) as DOMRect[]; for (const x of markers.values()) { const q = map.project(x.m.getLngLat()); x.el.toggleAttribute('data-under', over.some((r) => q.x > r.left && q.x < r.right && q.y - x.h / 2 > r.top - 4 && q.y < r.bottom)); } };
     document.addEventListener('scroll', cover, { capture: true, passive: true });
-    const everyStop = () => { const list = stops.value?.all(); if (ready && list) (map.getSource('all') as GeoJSONSource).setData(fc(list.map((p) => ({ type: 'Feature', properties: { id: p.id, name: p.routes.some(isRail) ? p.name.split(' - ')[0] : p.name, rail: p.routes.some(isRail) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })))); }, stopAll = effect(everyStop);
+    const everyStop = () => { const list = stops.value?.all(); if (ready && list && routes.value.size) (map.getSource('all') as GeoJSONSource).setData(fc(list.map((p) => { const s = signOf(p.routes); return { type: 'Feature', properties: { id: p.id, name: s === 'bus' || s === 'streetcar' ? p.name : p.name.split(/ - |, (?:north|south|east|west)bound/)[0], sign: s }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }; }))); }, stopAll = effect(everyStop);
     map.on('style.load', () => { layers(); ready = true; drawn = ''; everyStop(); draw(scene.value); });
     // The glass sheet needs a copy of each frame, and the frame is only readable right here
-    map.on('render', () => { cover(); const red = css('--badge'); copyMap(map.getCanvas(), [...markers.values()].map(({ m, v, w, h }) => { const p = map.project(m.getLngLat()), k = v.tone === 'other' ? 0.82 : 1; return { x: p.x, y: p.y, w: w * k, h: h * k, color: v.age > FEED_MAX_AGE ? '#5b6678' : v.color || red, alpha: v.tone === 'other' ? 0.6 : 1 }; })); });
+    map.on('render', () => { cover(); const red = css('--badge'); copyMap(map.getCanvas(), [...markers.values()].map(({ m, v, w, h }) => { const p = map.project(m.getLngLat()); return { x: p.x, y: p.y, w, h, color: v.age > FEED_MAX_AGE ? '#5b6678' : v.color || red }; })); });
     let far = false; const scale = () => { const f = map.getZoom() < 12.2; if (f === far) return; far = f; el.current?.classList.toggle('is-far', f); for (const x of markers.values()) { const body = x.el.children[1] as HTMLElement; x.w = body.offsetWidth; x.h = body.offsetHeight; point(x); } };
     map.on('zoom', scale); map.on('rotate', () => markers.forEach(point)); map.on('pitch', () => markers.forEach(point)); map.on('moveend', () => markers.forEach(point));
     map.on('load', () => { el.current?.classList.add('is-ready'); showGlass(); });

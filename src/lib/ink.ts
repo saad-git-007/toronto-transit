@@ -3,5 +3,6 @@ const lum = (hex: string) => { const [r, g, b] = [0, 2, 4].map((i) => { const u 
 export const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 export function inkOn(ground: string, preferred: string) {
   if (contrast(ground, preferred) >= 4.5) return preferred;
-  return contrast(ground, 'ffffff') >= contrast(ground, '10131a') ? 'ffffff' : '10131a';
+  // On a middling red or teal neither white nor the soft black reaches 4.5, but full black always does where white fails
+  return ['ffffff', '10131a'].find((c) => contrast(ground, c) >= 4.5) ?? '000000';
 }

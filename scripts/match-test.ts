@@ -8,11 +8,11 @@ import { decodeFeed } from '../src/lib/gtfsrt.ts';
 import { matchLeg, type Match } from '../src/lib/match.ts';
 import { geocode, plan, type Itinerary, type Leg } from '../src/lib/planner.ts';
 import { tripStops, type Meta, type RouteFile } from '../src/lib/schedule.ts';
-import { addDays, serviceDayStart, torontoDate, weekday } from '../src/lib/time.ts';
+import { addDays, serviceDayStart, cityDate, weekday } from '../src/lib/time.ts';
 import { stopIndex } from '../src/lib/stops.ts';
 
 const agent = { headers: { 'User-Agent': 'toronto-transit-prototype/0.1' } };
-const read = (f: string) => JSON.parse(readFileSync(`public/data/${f}`, 'utf8'));
+const read = (f: string) => JSON.parse(readFileSync(`public/data/gta/${f}`, 'utf8'));
 const meta: Meta = read('meta.json'), stops = stopIndex(read('stops.json'));
 const files = new Map<string, RouteFile | null>();
 const route = (id: string) => { if (!files.has(id)) { try { files.set(id, read(`route/${id}.json`)); } catch { files.set(id, null); } } return files.get(id)!; };
@@ -42,7 +42,7 @@ const TRIPS = [
   [p('Wychwood Barns', 43.6800, -79.4240), p('Earlscourt Park', 43.6757, -79.4520)],
 ] as const;
 
-const now = Math.floor(Date.now() / 1000), today = torontoDate(now);
+const now = Math.floor(Date.now() / 1000), today = cityDate(now);
 const next = (wd: number, h: number, m: number) => { let d = addDays(today, 1); while (weekday(d) !== wd) d = addDays(d, 1); return serviceDayStart(d) + h * 3600 + m * 60; };
 const tomorrow = addDays(today, 1), at = (h: number, m: number) => serviceDayStart(tomorrow) + h * 3600 + m * 60;
 const SLOTS: [string, number | undefined][] = [['now', undefined], ...(process.argv.includes('--now') ? [] : [['tomorrow 08:10', at(8, 10)], ['tomorrow 17:20', at(17, 20)], ['Sunday 14:00', next(6, 14, 0)]] as [string, number][])];
@@ -103,7 +103,7 @@ for (const a of ADDRESSES) { try { const [f] = await geocode(a, undefined, agent
 
 const report = `# Stage 1: trip matching
 
-Run ${new Date().toISOString()} · schedule ${meta.feed.version} (${meta.feed.start} to ${meta.feed.end}) · ${itineraries.length} searches, ${failed.length} failed
+Run ${new Date().toISOString()} · TTC schedule ${meta.feeds.ttc.version} (${meta.feeds.ttc.start} to ${meta.feeds.ttc.end}) · ${itineraries.length} searches, ${failed.length} failed
 
 "Right" means the matched TTC trip also starts and ends at the same stops and minutes as the planner's trip. The matcher does not see those facts.
 

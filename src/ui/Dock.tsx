@@ -5,7 +5,7 @@ import { attachGlass } from './glass.ts';
 import { Icon } from './icons.tsx';
 
 const BAR = [['home', '/', 'Home'], ['near', '/near', 'Nearby'], ['route', '/routes', 'Routes'], ['alert', '/alerts', 'Alerts']] as const;
-const MORE = [['search', '/plan', 'Plan a trip'], ['pin', '/places', 'Saved places'], ['gear', '/settings', 'Settings and backup'], ['info', '/about', 'Data and credits']] as const;
+const MORE = [['search', '/plan', 'Plan a trip'], ['city', '/city', 'Change city'], ['pin', '/places', 'Saved places'], ['gear', '/settings', 'Settings and backup'], ['info', '/about', 'Data and credits']] as const;
 const isAt = (href: string) => { const p = '/' + (page.value.parts[0] ?? ''); return p === href || (href === '/near' && p === '/stop') || (href === '/routes' && p === '/route'); };
 
 /** The marker behind the current section. It glides to the next one, stretching a little on the way like a drop of water. */
