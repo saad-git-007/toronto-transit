@@ -13,14 +13,14 @@ Method: the impeccable 4.8 audit (rule scan of the source and of every rendered 
 
 ## Contrast
 
-Targets: 4.5:1 for text (3:1 when large), 3:1 for icons and for the edges of buttons and fields. Measured at 390x844 over the 3D map.
+Targets: 4.5:1 for text (3:1 when large), 3:1 for icons and for the edges of buttons and fields. Measured at 390x844 over the map, again after the bar moved to the top of the screen.
 
 | | Light | Dark |
 |---|---|---|
 | Button and field edges below target, before | 39 of 56 | 54 of 56 |
-| Button and field edges below target, after | 0 of 48 | 0 of 48 |
+| Button and field edges below target, after | 0 of 47 | 0 of 47 |
 | Lowest text, after | 4.7:1 | 4.7:1 |
-| Lowest button or field edge, after | 3.5:1 | 3.6:1 |
+| Lowest button or field edge, after | 3.1:1 | 3.6:1 |
 
 `test/contrast.test.ts` keeps this true for the lightest ground, the lake, tower walls and a vehicle marker behind the text.
 
@@ -37,9 +37,10 @@ Targets: 4.5:1 for text (3:1 when large), 3:1 for icons and for the edges of but
 ## Left as they are
 
 - "Card inside card": the outer card is the screen's glass panel, not a card.
-- The soft colour behind the login page, and the small spring when a favourite is starred.
+- The soft colour behind the login page.
+- The compass and live-position buttons on the map are 38 px, smaller than the 44 px guideline, to keep the map clear.
 - Links inside sentences on the credits page are shorter than 44 px, which the guideline allows.
 
 ## Not tested
 
-A real phone, a real screen reader, Safari and Firefox. Frame rate was measured on a computer with built-in Intel HD 630 graphics, at phone resolution: 60 frames a second while the 3D map turned.
+A real phone, a real screen reader, Safari itself and Firefox. The panel was also tested in WebKit, the engine Safari uses. Frame rate was measured on a computer with built-in Intel HD 630 graphics, at phone resolution: 60 frames a second while the 3D map turned.

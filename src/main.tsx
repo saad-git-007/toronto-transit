@@ -1,5 +1,5 @@
 import { render, type ComponentType } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import '@fontsource-variable/manrope';
 import './styles.css';
 import { back, checkSession, dark, expired, feedState, live, loadSchedule, now, page, scheduleError, session, toast } from './data.ts';
@@ -16,6 +16,7 @@ import { TripScreen } from './ui/Trip.tsx';
 import { attachGlass, redrawGlass, tintGlass } from './ui/glass.ts';
 import { Icon } from './ui/icons.tsx';
 import { Loading } from './ui/bits.tsx';
+import { down, Handle, restSheet, scrolled, track } from './ui/sheet.tsx';
 
 const SCREENS: Record<string, [ComponentType, 'low' | 'mid' | 'high', string]> = {
   '': [HomeScreen, 'mid', 'Home'], plan: [PlanScreen, 'mid', 'Plan a trip'], trip: [TripScreen, 'low', 'Your trip'], near: [NearScreen, 'low', 'Nearby'], routes: [RoutesScreen, 'high', 'Routes'], route: [RouteScreen, 'low', 'Route'],
@@ -32,10 +33,13 @@ function MapSlot() {
 /** The bent-glass rim of the sheet. */
 function Lens({ at }: { at: string }) {
   const el = useRef<HTMLCanvasElement>(null);
-  useEffect(() => attachGlass(el.current!), []);
-  useEffect(redrawGlass, [at]);
+  useEffect(() => attachGlass(el.current!, 'sheet'), []);
+  useEffect(() => redrawGlass('sheet'), [at]);
   return <canvas class="lens" ref={el} aria-hidden="true" />;
 }
+
+/** The map data's licences ask for this credit beside the map. It is here so that nothing covers the map itself. */
+const MapCredit = () => <p class="mapcredit">Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>;
 
 function FeedNote() {
   const l = live.value, quiet = l.tripsAt > 0 && now.value - Math.max(l.tripsAt, l.subwayAt) > FEED_MAX_AGE;
@@ -44,18 +48,22 @@ function FeedNote() {
 }
 
 function App() {
-  const s = session.value, name = page.value.parts[0] ?? '', [Screen, level, title] = SCREENS[name] ?? SCREENS[''], scroller = useRef<HTMLElement>(null), k = page.value.path;
-  useEffect(() => { scroller.current?.scrollTo(0, 0); document.title = s === 'in' ? `${title} · Toronto transit` : 'Toronto transit'; }, [k, s]);
+  const s = session.value, name = page.value.parts[0] ?? '', [Screen, level, title] = SCREENS[name] ?? SCREENS[''], k = page.value.path;
+  useLayoutEffect(restSheet, [k, s]);
+  useEffect(() => { document.title = s === 'in' ? `${title} · Toronto transit` : 'Toronto transit'; }, [k, s]);
   if (s === 'checking') return <div class="ambient boot"><Loading what="Opening" /></div>;
   if (s !== 'in') return <div class="ambient boot"><main class="glass login-card"><LoginScreen /></main></div>;
   return <>
     <div class="ambient" aria-hidden="true" /><MapSlot />
-    {picking.value ? <div class="pickbar glass" role="status"><Icon n="pin" /><span>Tap the map to choose a place</span><button type="button" class="btn btn-small" onClick={() => { picking.value = null; }}>Cancel</button></div> : null}
-    <div class={`shell at-${level}${picking.value ? ' is-picking' : ''}`} ref={scroller as any}>
-      <div class="spacer" />
-      <main class={`sheet glass screen-${name || 'home'}`}><Lens at={k + level} /><span class="grab" aria-hidden="true" /><TopNav />{name && !['near', 'routes', 'alerts', 'trip'].includes(name) && <button type="button" class="backlink" onClick={back}><Icon n="back" size={16} />Back</button>}<FeedNote /><div class="screen" key={k}><Screen /></div></main>
+    {picking.value ? <div class="pickbar glass" role="status"><Icon n="pin" /><span>Tap the map to choose a place</span><button type="button" class="btn btn-small" onClick={() => { picking.value = null; }}>Cancel</button></div> : <Dock />}
+    <div class={`shell at-${level} on-${name || 'home'}${picking.value ? ' is-picking' : ''}${down.value ? ' is-down' : ''}${scrolled.value ? ' is-scrolled' : ''}`} onScroll={track}>
+      <div class="spacer"><i class="snap snap-down" /><i class="snap snap-rest" /></div>
+      <main class="sheet">
+        <div class="pane glass" aria-hidden="true"><Lens at={k + level} /></div>
+        <Handle title={name ? title : 'Search and favourites'} />
+        <div class="sheet-in"><TopNav />{name && !['near', 'routes', 'alerts', 'trip'].includes(name) && <button type="button" class="backlink" onClick={back}><Icon n="back" size={16} />Back</button>}<FeedNote /><div class="screen" key={k}><Screen /></div>{name !== 'trip' && <MapCredit />}</div>
+      </main>
     </div>
-    {name !== 'trip' && <Dock />}
     <div class="toasts" role="status">{toast.value && <p class="toast" key={toast.value.id}>{toast.value.text}</p>}</div>
   </>;
 }

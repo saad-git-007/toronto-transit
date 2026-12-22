@@ -53,6 +53,10 @@ describe('route view', () => {
     expect(view(0).placed.map((p) => p.bunched)).toEqual([false, false, false]);
     expect(view(8).gaps).toHaveLength(2); expect(view(8).headway).toBe(600);
   });
+  it('works out the next stop from the position, not from the stop number in the vehicle feed', () => {
+    const g: RouteFile = { ...f, shapes: [enc([[43.65, -79.4], [43.65, -79.37]])] }, l = state([], [at('t0', -79.396, { stopId: 'A' }), at('t1', -79.38, { stopId: '7767' })]), next = Object.fromEntries(routeView(meta, g, 0, l, now).placed.map((p) => [p.tripId, p.next]));
+    expect(next.t0).toBe('B'); expect(next.t1).toBe('C');
+  });
   it('places a train between stations', () => {
     const g: RouteFile = { ...make('1'), shapes: [enc([[43.65, -79.4], [43.65, -79.37]])] };
     const p = placeTrain(g, upd('t1', [['B', 2, now + 150], ['C', 3, now + 450]], { routeId: '1' }), now)!;

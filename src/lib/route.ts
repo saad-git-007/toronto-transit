@@ -43,6 +43,7 @@ export function routeView(meta: Meta, file: RouteFile, dir: number, live: Live, 
   if (!p) return empty;
   const shape = shapeOf(file, p.g), k = shape.length / (p.x[p.x.length - 1] || 1), stops = p.s.map((s, i) => ({ id: file.stops[s], along: p.x[i] * k }));
   const placed: Placed[] = [], offLine: Vehicle[] = [];
+  // Worked out from the vehicle's place on the line: the stop number in the TTC's vehicle feed is not a schedule stop id
   const nextStop = (along: number) => (stops.find((s) => s.along >= along - 15) ?? stops[stops.length - 1]).id;
   if (isRail(file.id)) {
     for (const u of live.trips.values()) {
@@ -57,7 +58,7 @@ export function routeView(meta: Meta, file: RouteFile, dir: number, live: Live, 
       if (!own || own.d !== dir) continue;
       const hint = own === p && v.seq ? stops[v.seq - p.q]?.along : undefined, at = project(shape, v.lat, v.lon, hint);
       if (at.off > OFF_LINE_METRES) { offLine.push(v); continue; }
-      placed.push({ id: v.id, tripId: v.tripId, headsign: own.h, lat: v.lat, lon: v.lon, bearing: v.bearing, along: at.along, age: now - v.timestamp, estimated: false, occupancy: v.occupancy, bunched: false, next: v.stopId || nextStop(at.along), speed: v.speed });
+      placed.push({ id: v.id, tripId: v.tripId, headsign: own.h, lat: v.lat, lon: v.lon, bearing: v.bearing, along: at.along, age: now - v.timestamp, estimated: false, occupancy: v.occupancy, bunched: false, next: nextStop(at.along), speed: v.speed });
     }
   }
   placed.sort((a, b) => b.along - a.along);

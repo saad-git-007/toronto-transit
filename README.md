@@ -2,12 +2,15 @@
 
 A phone-first web app for the TTC. It answers one question: what is my best way there right now, and where is the vehicle I need?
 
-![The stop and route screens in light and dark](docs/screens.jpg)
+![The home, stop and route screens in light and dark](docs/screens.jpg)
+
+<sub>Map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap</sub>
 
 - **Plan** a trip and see which vehicle you would board, how far away it is and when to leave.
 - **Favourite** trips, routes, stops and places, with live times on the home screen.
-- **Follow** vehicles on a tilted 3D map, with gaps and bunching along a route.
-- **Honest times.** Every time says Live, Live estimate (subway) or Scheduled. Old positions turn grey and show their age.
+- **Follow** vehicles on a live map you can turn and tilt into 3D, with gaps and bunching along a route.
+- **Honest times.** Every time says Live, Live estimate (subway) or Scheduled. Old positions turn grey.
+- **On the map**, each vehicle shows its number and the minutes to your stop. The next one to arrive pulses.
 
 This is a personal project and is not run by the TTC. Times can be wrong. For questions, [open an issue](https://github.com/saad-git-007/toronto-transit/issues).
 

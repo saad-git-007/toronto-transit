@@ -26,7 +26,9 @@ describe.each(THEMES)('%s theme', (_, v, maps) => {
   });
   it('buttons, badges and the dock read at 4.5:1 or better', () => {
     for (const f of colours(v['--face'])) expect(ratio(parse(v['--on-face']), parse(f)), 'button ' + f).toBeGreaterThanOrEqual(4.5);
-    // The dock floats over the page, so anything can pass under it: a blue button, a red badge, a card, or rows of text
+    // Closed, the dock lies over the map alone
+    for (const m of maps) for (const f of colours(v['--dock-clear'])) for (const top of [[], ['--card-hi']]) for (const ink of ['--dock-ink', '--accent']) expect(ratio(parse(v[ink]), [f, ...top.map((t) => v[t])].reduce((b, l) => over(parse(l), b), parse(m))), `${ink} on clear dock over ${m}`).toBeGreaterThanOrEqual(4.5);
+    // Open, it covers the panel, so anything can pass under it: a blue button, a red badge, a card, or rows of text
     const under = [...colours(v['--face']), v['--badge'], v['--glass-solid']].map(parse).concat([over([...parse(v['--text']).slice(0, 3), 0.4] as C, parse(v['--glass-solid']))]);
     for (const u of under) for (const f of colours(v['--dock'])) for (const top of [[], ['--card']]) for (const ink of ['--dock-ink', '--accent']) expect(ratio(parse(v[ink]), [f, ...top.map((t) => v[t])].reduce((b, l) => over(parse(l), b), u)), `${ink} on dock ${f}`).toBeGreaterThanOrEqual(4.5);
     expect(ratio(parse(v['--badge-ink']), parse(v['--badge']))).toBeGreaterThanOrEqual(4.5);
@@ -35,6 +37,7 @@ describe.each(THEMES)('%s theme', (_, v, maps) => {
     for (const g of grounds) for (const around of [[], ['--card']]) { const out = around.reduce((b, l) => over(parse(v[l]), b), g); for (const fill of ['--card-hi', '--well']) expect(ratio(over(parse(v['--ctl-line']), over(parse(v[fill]), out)), out), `${fill} on ${around[0] ?? 'sheet'}`).toBeGreaterThanOrEqual(3); }
   });
   it('a disabled button can still be read', () => { for (const g of grounds) for (const around of [[], ['--card']]) expect(ratio(parse(v['--muted']), [...around, '--well'].reduce((b, l) => over(parse(v[l]), b), g))).toBeGreaterThanOrEqual(4.5); });
-  it('an old position is greyed, never too faint to read', () => { for (const [ground, ink] of [['--badge', '--badge-ink'], ['--mine', '--on-face']]) for (const f of [1, 0.7, 0.35]) expect(ratio(parse(v[ink]), over([...parse(v[ground]).slice(0, 3), f] as C, parse('#5b6678'))), `${ground} at ${f}`).toBeGreaterThanOrEqual(4.5); });
+  it('an old position is greyed, never too faint to read, and its time stays readable', () => { expect(ratio(parse('#ffffff'), parse('#5b6678'))).toBeGreaterThanOrEqual(4.5); expect(ratio(parse('#10131a'), parse('#ffffff'))).toBeGreaterThanOrEqual(4.5); });
+  it('vehicles stand out from the map by their white outline or their own colour', () => { for (const m of maps) expect(Math.max(ratio(parse('#ffffff'), parse(m)), ratio(parse(v['--badge']), parse(m))), m).toBeGreaterThanOrEqual(3); });
 });
 it('no colour depends on a deleted theme', () => { expect(css).not.toMatch(/data-look/); });

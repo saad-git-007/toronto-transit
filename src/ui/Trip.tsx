@@ -50,17 +50,20 @@ export function TripScreen() {
   useEffect(() => {
     if (!a) return;
     const vehicles: SceneVehicle[] = [], next = new Map(catchable.map((x) => [x.call.tripId, x]));
+    // Before boarding: time to your stop. On board: time to where you get off
+    const eta = (trip: string) => { const x = riding ? (trip === a.aboard ? aboard : null) : trip === mineTrip ? chosen : next.get(trip), t = riding ? x?.alightTime : x?.time; return x?.live && t ? until(t) : undefined; };
     if (rideLeg && c) {
       const file = c.files.get(rideLeg.routeId), dir = ride?.match.call?.dir ?? (file && mineTrip ? file.patterns[findTrip(file, mineTrip)?.pattern ?? 0].d : -1);
       const tone = (trip: string) => (trip === mineTrip ? 'mine' as const : next.has(trip) ? 'next' as const : 'other' as const);
       if (file && isRail(rideLeg.routeId)) {
-        for (const u of live.value.trips.values()) { if (u.routeId !== rideLeg.routeId) continue; const p = placeTrain(file, u, now.value); if (!p || file.patterns[p.pattern].d !== dir) continue; vehicles.push({ id: u.tripId, lat: p.lat, lon: p.lon, bearing: null, label: rideLeg.routeShort, tone: tone(u.tripId), age: now.value - live.value.subwayAt, estimated: true, rail: true, ...lineInk(rideLeg.routeId), title: `${tone(u.tripId) === 'mine' ? 'Your train' : 'Train'}, estimated position` }); }
+        for (const u of live.value.trips.values()) { if (u.routeId !== rideLeg.routeId) continue; const p = placeTrain(file, u, now.value); if (!p || file.patterns[p.pattern].d !== dir) continue; vehicles.push({ id: u.tripId, lat: p.lat, lon: p.lon, bearing: null, label: rideLeg.routeShort, tone: tone(u.tripId), age: now.value - live.value.subwayAt, estimated: true, rail: true, eta: eta(u.tripId), ...lineInk(rideLeg.routeId), title: `${tone(u.tripId) === 'mine' ? 'Your train' : 'Train'}, estimated position` }); }
       } else if (file) {
-        for (const v of live.value.byTrip.values()) { const t = findTrip(file, v.tripId); if (v.routeId !== rideLeg.routeId || !t || file.patterns[t.pattern].d !== dir) continue; const age = now.value - v.timestamp; vehicles.push({ id: v.id, lat: v.lat, lon: v.lon, bearing: v.bearing, label: headsign(file.patterns[t.pattern].h).branch || rideLeg.routeShort, tone: tone(v.tripId), age, estimated: false, rail: false, title: `${tone(v.tripId) === 'mine' ? 'Your vehicle' : 'Vehicle'} ${v.id}, ${ageText(age)}` }); }
-        const w = waitingFor && live.value.byId.get(waitingFor); if (w && !vehicles.some((v) => v.id === w.id)) vehicles.push({ id: w.id, lat: w.lat, lon: w.lon, bearing: w.bearing, label: label(rideLeg), tone: 'mine', age: now.value - w.timestamp, estimated: false, rail: false, title: `Your vehicle ${w.id}, finishing another trip` });
+        for (const v of live.value.byTrip.values()) { const t = findTrip(file, v.tripId); if (v.routeId !== rideLeg.routeId || !t || file.patterns[t.pattern].d !== dir) continue; const age = now.value - v.timestamp; vehicles.push({ id: v.id, lat: v.lat, lon: v.lon, bearing: v.bearing, label: headsign(file.patterns[t.pattern].h).branch || rideLeg.routeShort, tone: tone(v.tripId), age, estimated: false, rail: false, eta: eta(v.tripId), title: `${tone(v.tripId) === 'mine' ? 'Your vehicle' : 'Vehicle'} ${v.id}, ${ageText(age)}` }); }
+        const w = waitingFor && live.value.byId.get(waitingFor); if (w && !vehicles.some((v) => v.id === w.id)) vehicles.push({ id: w.id, lat: w.lat, lon: w.lon, bearing: w.bearing, label: label(rideLeg), tone: 'mine', age: now.value - w.timestamp, estimated: false, rail: false, eta: eta(mineTrip), title: `Your vehicle ${w.id}, finishing another trip` });
       }
     }
     const legs = a.it.legs, rest = legs.slice(Math.min(a.step, legs.length - 1)), my = vehicles.find((v) => v.tone === 'mine'), near = leg ?? rest[0];
+    if (my && !riding && my.eta) my.due = true;
     scene.value = {
       key: `trip${a.startedAt}|${a.step}|${a.aboard ?? ''}|${my ? 'v' : ''}`,
       lines: legs.map((l, i) => ({ coords: l.line, color: colourOf(l.routeId), kind: l.walk ? 'walk' : 'ride', faded: i < a.step || (l !== leg && l !== rideLeg && !l.walk && i > a.step + 1) })),
@@ -104,7 +107,7 @@ export function TripScreen() {
 
     {riding && <section class="card vehicle vehicle-live" aria-label="Your ride"><div class="vehicle-top"><RouteBadge id={leg!.routeId} branch={file && findTrip(file, a.aboard!) ? headsign(file.patterns[findTrip(file, a.aboard!)!.pattern].h).branch : label(leg!)} big /><span class="vehicle-to">to {headsign(leg!.headsign).towards}</span></div>
       {endAt >= 0 ? <ol class="ahead">{toGo.slice(0, endAt + 1).slice(-6).map((s, i, l) => <li class={i === l.length - 1 ? 'is-end' : ''}><span>{c!.stops && (c as any).stops.get(s.stopId)?.name}</span><b>{until(s.time)}</b></li>)}</ol> : <p class="note"><Icon n="clock" size={16} />No live times for this vehicle right now. The schedule says you get off at {clock(leg!.end)}.</p>}
-      {v && <p class="fine">Vehicle {v.id}, position {ageText(now.value - v.timestamp)}.</p>}</section>}
+      {v && <p class="fine">Vehicle {v.id}</p>}</section>}
 
     {tight && <div class="note note-warn note-act"><Icon n="clock" size={18} /><span><b>Tight transfer.</b> About {minutes(tight.wait)} min to change to {label(tight.leg)} at {tight.leg.from.name}.</span><button type="button" class="btn btn-small" onClick={again}>Find other ways</button></div>}
     {option!.alerts.slice(0, 3).map((x) => <AlertLine key={x.id} a={x} />)}
@@ -127,6 +130,6 @@ function Progress({ c, v }: { c: LiveCall; v: LiveCall['vehicle'] }) {
   if (!c.live) return <p class="note"><Icon n="clock" size={16} />No live vehicle yet. This is the scheduled time.</p>;
   return <>
     {left !== null && !isRail(c.route) && <div class="track" style={{ '--p': 1 - left / span, '--fresh': age === null ? 1 : freshness(age) }} role="img" aria-label={`${away} stops away`}><span class="track-line" /><span class="track-bus"><Icon n="bus" size={16} /></span><span class="track-stop"><Icon n="flag" size={14} /></span></div>}
-    <p class="facts">{c.state === 'upcoming' ? <span>Vehicle {c.vehicleId} is finishing another trip first</span> : isRail(c.route) ? <span>Train position is estimated from station times</span> : <><span>{away === null ? `Vehicle ${c.vehicleId}` : away === 0 ? 'Arriving now' : away === 1 ? '1 stop away' : `${away} stops away`}</span>{age !== null && <span>Position {ageText(age)}</span>}{v?.occupancy != null && OCCUPANCY[v.occupancy] && <span>{OCCUPANCY[v.occupancy]}</span>}</>}<span>{delayText(c)}</span></p>
+    <p class="facts">{c.state === 'upcoming' ? <span>Vehicle {c.vehicleId} is finishing another trip first</span> : isRail(c.route) ? <span>Train position is estimated from station times</span> : <><span>{away === null ? `Vehicle ${c.vehicleId}` : away === 0 ? 'Arriving now' : away === 1 ? '1 stop away' : `${away} stops away`}</span>{v?.occupancy != null && OCCUPANCY[v.occupancy] && <span>{OCCUPANCY[v.occupancy]}</span>}</>}<span>{delayText(c)}</span></p>
   </>;
 }

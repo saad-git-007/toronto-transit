@@ -198,6 +198,16 @@ export function locate(): Promise<{ lat: number; lon: number } | null> {
   ));
 }
 
+/** Your position, kept up to date while the app is in view. The dot under the map's zoom buttons starts it. */
+export const me = signal<{ lat: number; lon: number } | null>(null);
+let watch = 0, wanted = false;
+const follow = () => {
+  if (watch) { navigator.geolocation.clearWatch(watch); watch = 0; }
+  if (wanted && !document.hidden) watch = navigator.geolocation.watchPosition((p) => { me.value = { lat: p.coords.latitude, lon: p.coords.longitude }; }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
+};
+document.addEventListener('visibilitychange', follow);
+export async function goLive() { const at = await locate(); if (at) { me.value = at; if (!wanted) { wanted = true; follow(); } } return at; }
+
 // ---------- look ----------
 export const theme = stored<'auto' | 'light' | 'dark'>('theme', 'auto');
 const media = matchMedia('(prefers-color-scheme: dark)'), systemDark = signal(media.matches);

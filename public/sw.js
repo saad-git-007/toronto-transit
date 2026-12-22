@@ -1,5 +1,5 @@
 // Keeps the app and the schedule files usable without a connection. Live data and trips always go to the network.
-const SHELL = 'shell-v1', DATA = 'data-v1';
+const SHELL = 'shell-v2', DATA = 'data-v1';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/theme.js', '/icon.svg', '/manifest.webmanifest'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n !== SHELL && n !== DATA).map((n) => caches.delete(n)))).then(() => self.clients.claim())); });
 const put = async (name, req, res) => { if (res.ok) (await caches.open(name)).put(req, res.clone()); return res; };
