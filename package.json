@@ -1,0 +1,34 @@
+{
+  "name": "toronto-transit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "schedule": "node scripts/build-schedule.mjs",
+    "stage1": "tsx scripts/match-test.ts",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@preact/signals": "^2.12.0",
+    "maplibre-gl": "^6.23.1",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@playwright/test": "^1.66.1",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.12",
+    "fflate": "^0.8.4",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.2"
+  }
+}

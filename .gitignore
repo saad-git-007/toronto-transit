@@ -1,0 +1,9 @@
+node_modules/
+dist/
+public/data/
+.schedule-cache/
+.wrangler/
+.dev.vars
+*.local
+test-results/
+playwright-report/

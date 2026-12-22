@@ -1,0 +1,15 @@
+import { expect, it } from 'vitest';
+import { filterFeed } from '../worker/filter.ts';
+import { decodeFeed } from '../src/lib/gtfsrt.ts';
+const varint = (n: number): number[] => { const o = []; do { const b = n % 128; n = Math.floor(n / 128); o.push(n ? b | 128 : b); } while (n); return o; };
+const len = (f: number, body: number[]) => [...varint(f * 8 + 2), ...varint(body.length), ...body];
+const str = (f: number, s: string) => len(f, [...new TextEncoder().encode(s)]);
+const head = len(1, [...str(1, '2.0'), ...varint(3 * 8), ...varint(1797907109)]);
+const trip = (id: string, route: string, veh: string) => len(2, [...str(1, id), ...len(3, [...len(1, [...str(1, id), ...str(5, route)]), ...len(2, str(4, 'S')), ...len(3, str(1, veh))])]);
+const vehicle = (id: string, route: string) => len(2, [...str(1, id), ...len(4, [...(route ? len(1, str(5, route)) : []), ...len(8, str(1, id))])]);
+const feed = new Uint8Array([...head, ...trip('a', '63', '1'), ...trip('b', '6', '2'), ...trip('c', '63', '3'), ...vehicle('3640', '29'), ...vehicle('8778', '')]);
+const run = (r: string[], v: string[] = []) => { const f = decodeFeed(filterFeed(feed, new Set(r), new Set(v))); return [f.timestamp, f.trips.map((t) => t.tripId), f.vehicles.map((x) => x.id)]; };
+it('keeps the header and the asked routes only', () => { expect(run(['63'])).toEqual([1797907109, ['a', 'c'], []]); });
+it('keeps asked vehicles whatever their route', () => { expect(run([], ['3640', '8778'])).toEqual([1797907109, [], ['3640', '8778']]); });
+it('returns just the header when nothing matches', () => { expect(run([])).toEqual([1797907109, [], []]); });
+it('refuses a broken feed', () => { expect(() => filterFeed(feed.subarray(0, 40).slice(0, 23), new Set(['63']), new Set())).toThrow(); });

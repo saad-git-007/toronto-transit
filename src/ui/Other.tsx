@@ -1,0 +1,61 @@
+import { useEffect } from 'preact/hooks';
+import { useSignal } from '@preact/signals';
+import { alerts, login, logout, meta, now, nowSec, save, saved, say, session, theme, unsave, want, type PlaceFav, type Saved } from '../data.ts';
+import { effectName, isAccess, isActive, isMajor } from '../lib/alerts.ts';
+import type { Place } from '../lib/planner.ts';
+import { scene, emptyScene } from '../scene.ts';
+import { AlertLine, Empty, RouteBadge, Segments } from './bits.tsx';
+import { PlaceField } from './Plan.tsx';
+import { torontoDate } from '../lib/time.ts';
+import { Icon } from './icons.tsx';
+
+export const REPO = 'https://github.com/saad-git-007/toronto-transit';
+const plain = () => { useEffect(() => { scene.value = emptyScene; }, []); };
+
+export function AlertsScreen() {
+  plain(); useEffect(() => want({ routes: [], vehicles: [] }), []);
+  const mine = new Set(saved.value.flatMap((s) => (s.kind === 'route' ? [s.data.route] : s.kind === 'trip' ? [s.data.first?.route ?? ''] : []))), on = alerts.value.filter((a) => isActive(a, now.value));
+  const major = on.filter((a) => isMajor(a)).sort((a, b) => +b.routes.some((r) => mine.has(r)) - +a.routes.some((r) => mine.has(r))), access = on.filter(isAccess), rest = on.filter((a) => !isMajor(a) && !isAccess(a));
+  const part = (t: string, l: typeof on) => l.length > 0 && <section aria-label={t}><h2>{t} <span class="count">{l.length}</span></h2>{l.map((a) => <AlertLine key={a.id} a={a} />)}</section>;
+  return <><h1>Alerts</h1>{on.length ? <>{part('Happening now', major)}{part('Longer changes', rest)}{part('Elevators and escalators', access)}</> : <Empty icon="check" title="No alerts loaded">Either nothing is wrong or the alerts have not arrived yet.</Empty>}</>;
+}
+
+export function PlacesScreen() {
+  plain();
+  const at = useSignal<Place | null>(null), name = useSignal(''), icon = useSignal<'home' | 'work' | 'pin'>('pin'), list = saved.value.filter((s) => s.kind === 'place') as (Saved & { kind: 'place' })[];
+  const add = async (e: Event) => { e.preventDefault(); if (!at.value) return; const n = name.value.trim() || at.value.name; if (await save({ id: 'place:' + crypto.randomUUID(), kind: 'place', data: { name: n, lat: at.value.lat, lon: at.value.lon, detail: at.value.name, icon: icon.value } })) { say(`${n} saved.`); at.value = null; name.value = ''; icon.value = 'pin'; } };
+  return <><h1>Saved places</h1><p class="lead">Home, work and anywhere else you go often. Kept in your private database.</p>
+    {list.length ? <div class="rows">{list.map((p) => <div class="row" key={p.id}><Icon n={p.data.icon === 'home' ? 'home' : p.data.icon === 'work' ? 'work' : 'pin'} /><span>{p.data.name}<small>{p.data.detail}</small></span><button type="button" class="icon-btn" aria-label={`Remove ${p.data.name}`} onClick={() => unsave(p.id)}><Icon n="trash" size={18} /></button></div>)}</div> : <Empty icon="pin" title="No saved places yet" />}
+    <form class="card form" onSubmit={add}><h2>Add a place</h2><PlaceField label="Address or stop" value={at.value} allowHere onPick={(p, h) => { at.value = h ? { ...p, name: 'Where I was' } : p; }} />
+      <Segments label="Kind" value={icon.value} options={[['home', 'Home'], ['work', 'Work'], ['pin', 'Other']]} onChange={(v) => { icon.value = v; if (!name.value || ['Home', 'Work'].includes(name.value)) name.value = v === 'home' ? 'Home' : v === 'work' ? 'Work' : ''; }} />
+      <div class="field"><label for="pname">Name</label><input id="pname" value={name.value} maxLength={40} onInput={(e) => { name.value = e.currentTarget.value; }} /></div><button class="btn btn-primary" disabled={!at.value}>Save place</button></form></>;
+}
+
+export function SettingsScreen() {
+  plain();
+  const download = () => { const b = new Blob([JSON.stringify({ app: 'toronto-transit', version: 1, saved: saved.value }, null, 1)], { type: 'application/json' }), u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = `transit-favourites-${torontoDate(nowSec()).replace(/(\d{4})(\d\d)/, '$1-$2-')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
+  const restore = async (f?: File) => { if (!f) return; try { const j = JSON.parse(await f.text()); if (j.app !== 'toronto-transit' || !Array.isArray(j.saved)) throw 0; let n = 0; for (const s of j.saved as Saved[]) if (await save({ id: s.id, kind: s.kind, data: s.data } as Saved)) n++; say(`${n} of ${j.saved.length} saved items restored.`); } catch { say('That file is not a backup from this app.'); } };
+  return <><h1>Settings</h1>
+    <section class="card form"><h2>Appearance</h2><Segments label="Theme" value={theme.value} options={[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(v) => { theme.value = v; }} /></section>
+    <section class="card form"><h2>Backup</h2><p>{saved.value.length} saved items. The file holds your saved addresses, so keep it somewhere private.</p><div class="actions"><button type="button" class="btn" onClick={download} disabled={!saved.value.length}>Export a copy</button><label class="btn">Restore from a file<input type="file" accept="application/json,.json" class="sr-only" onChange={(e) => { restore(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div></section>
+    <section class="card form"><h2>This device</h2><p>You stay logged in for 180 days. Changing the passcode logs every device out.</p><button type="button" class="btn" onClick={logout}>Log out</button></section></>;
+}
+
+export function AboutScreen() {
+  plain(); const f = meta.value?.feed, d = (s = '') => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}`;
+  return <><h1>Data and credits</h1><section class="card form"><h2>Where the data comes from</h2>
+    <p>Trip planning and address search: <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>. Your start and destination are sent there when you search.</p>
+    <p>Live vehicles, arrivals and alerts: TTC GTFS-Realtime. Contains information licensed under the <a href="https://open.toronto.ca/open-data-license/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>.</p>
+    {f && <p>TTC schedule {f.version}, valid {d(f.start)} to {d(f.end)}.</p>}
+    <p>Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. The map service can see the area you are viewing.</p></section>
+    <section class="card form"><h2>This app</h2><p>A personal project, not run by the TTC. Times can be wrong, so allow extra time for trips that matter.</p><p>Bunching rule from <a href="https://github.com/amirpatel32003/ttc-live" target="_blank" rel="noopener">ttc-live</a> by Amir Patel, MIT licence.</p><p><a href={REPO} target="_blank" rel="noopener">Source code and contact</a></p></section></>;
+}
+
+export function LoginScreen() {
+  const code = useSignal(''), error = useSignal(''), busy = useSignal(false);
+  const go = async (e: Event) => { e.preventDefault(); busy.value = true; error.value = await login(code.value); busy.value = false; };
+  if (session.value === 'offline') return <div class="login"><h1>No connection</h1><p class="lead">The app could not reach its server.</p><button type="button" class="btn btn-primary" onClick={() => location.reload()}>Try again</button></div>;
+  return <form class="login" onSubmit={go}><div class="login-head"><span class="login-mark" aria-hidden="true"><Icon n="route" size={26} /></span><h1>Toronto transit</h1></div><p class="lead">Enter your passcode. This device stays logged in for 180 days.</p>
+    <div class="field"><label for="pass">Passcode</label><input id="pass" type="password" autocomplete="current-password" value={code.value} required onInput={(e) => { code.value = e.currentTarget.value; }} aria-describedby="pass-err" aria-invalid={!!error.value} /></div>
+    <p class="error" id="pass-err" role="alert">{error.value}</p><button class="btn btn-primary btn-wide" disabled={busy.value}>{busy.value ? 'Checking…' : 'Log in'}</button></form>;
+}

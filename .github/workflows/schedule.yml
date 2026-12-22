@@ -1,0 +1,30 @@
+name: Schedule and checks
+on:
+  schedule: [{ cron: '20 9 * * *' }] # 4:20 or 5:20 in the morning in Toronto
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: schedule }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      # The TTC sometimes publishes the next schedule early. The builder then keeps this copy of the current one.
+      - uses: actions/cache@v6
+        with: { path: public/data, key: 'schedule-${{ github.run_id }}', restore-keys: schedule- }
+      - run: npm ci
+      - run: npm run schedule
+      - name: Check that a schedule exists
+        run: test -s public/data/meta.json
+      - run: npm test
+      - run: npm run build
+      - name: Deploy
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: npx wrangler d1 migrations apply transit --remote && npx wrangler deploy
