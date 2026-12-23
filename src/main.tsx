@@ -73,7 +73,9 @@ function App() {
 }
 
 effect(() => { const d = document.documentElement; d.classList.add('theme-swap'); d.dataset.theme = dark.value ? 'dark' : 'light'; tintGlass(dark.value); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.remove('theme-swap'))); });
-render(<App />, document.getElementById('app')!);
+// Safari may run this before the styles are here. The panel would then be placed by a layout without them, and open lowered
+const start = () => render(<App />, document.getElementById('app')!), styles = document.querySelector<HTMLLinkElement>('link[rel=stylesheet]');
+if (styles && !styles.sheet) for (const e of ['load', 'error']) styles.addEventListener(e, start, { once: true }); else start();
 checkSession(); if (cityChosen.peek()) loadSchedule();
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => {
   // Files that arrived before the service worker did are not in its store yet, and without them the app would not open offline
